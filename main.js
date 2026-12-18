@@ -888,9 +888,15 @@ function setupEmbed(q){
   loadEmbedApi(info.provider, function(api){
     if(embed !== e) return;
     if(info.provider === 'youtube'){
+      // Iframe creee ici avec une politique de referent explicite : YouTube refuse l'integration (erreur 153,
+      // « erreur de configuration du lecteur ») quand la page n'envoie aucun referent (Referrer-Policy: no-referrer).
+      var ifr = document.createElement('iframe');
+      ifr.id = 'questionEmbedPlayer'; ifr.width = 200; ifr.height = 200;
+      ifr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+      ifr.setAttribute('allow', 'autoplay; encrypted-media');
+      ifr.src = 'https://www.youtube.com/embed/' + encodeURIComponent(info.id) + '?enablejsapi=1&controls=0&playsinline=1&rel=0&start=' + e.start + '&origin=' + encodeURIComponent(location.origin);
+      var old = document.getElementById('questionEmbedPlayer'); if(old && old.parentNode) old.parentNode.replaceChild(ifr, old);
       e.player = new api.Player('questionEmbedPlayer', {
-        width: 200, height: 200, videoId: info.id,
-        playerVars: { controls: 0, playsinline: 1, rel: 0, start: e.start },
         events: {
           onReady: function(){ embedMarkReady(e); },
           onStateChange: function(ev){ if(embed === e && ev.data === 1) embedReportPlaying(); },
@@ -3170,7 +3176,7 @@ $(document).on('click', '#atUrlPlay', function(){
   var src = emb.provider === 'youtube'
     ? 'https://www.youtube-nocookie.com/embed/' + emb.id + '?autoplay=1&rel=0' + (q.media_start ? '&start=' + parseInt(q.media_start, 10) : '')
     : 'https://open.spotify.com/embed/track/' + emb.id;
-  $('#atUrlPreview').html('<iframe class="atUrlFrame" src="' + escapeHtml(src) + '" allow="autoplay; encrypted-media" allowfullscreen title="Aperçu du lien"></iframe>');
+  $('#atUrlPreview').html('<iframe class="atUrlFrame" referrerpolicy="strict-origin-when-cross-origin" src="' + escapeHtml(src) + '" allow="autoplay; encrypted-media" allowfullscreen title="Aperçu du lien"></iframe>');
 });
 $('#atAttached').on('click', '[data-rm]', function(){
   var q = curQuestion(); if(!q) return;

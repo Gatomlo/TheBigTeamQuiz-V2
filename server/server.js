@@ -27,6 +27,7 @@ let io = null; // Socket.IO est cree par createIo() : sur ce serveur HTTP, ou ce
 // le navigateur d'un visiteur), et la gestion exige le droit « admin » de la passerelle. En lancement autonome
 // (node server.js), le comportement historique est conserve : CORS ouvert (le front peut etre servi ailleurs, ?buzz=).
 app.use((req, res, next) => {
+  res.header('Referrer-Policy', 'strict-origin-when-cross-origin'); // YouTube refuse l'integration (erreur 153) sans referent
   if (!gatewayBridge.behindGateway(req)) {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
