@@ -31,6 +31,7 @@ Extensions de médias autorisées : `.jpg .jpeg .png .gif .webp` (images), `.mp3
 | `timer_seconds` | entier ≥ 1 | défaut 30 |
 | `description` | texte (≤ 500) | **petit descriptif pour choisir l'épreuve** (1-2 phrases : principe + particularité), affiché à l'animateur dans les listes et le menu, jamais aux joueurs. Ex. « Blind test : la réponse est toujours le prénom d'un Michel célèbre. » **Toujours le renseigner.** |
 | `host_note` | texte | consigne générale pour l'animateur |
+| `tags` | liste de textes courts (≤ 12 de ≤ 30 car.) | **étiquettes libres** pour filtrer la bibliothèque (ex. `["soirée 80", "famille"]`). Facultatif ; reprends celles que l'utilisateur emploie déjà |
 | `mode_settings` | objet, voir `game-modes.md` | défaut : classique sans modificateur |
 | `questions` | liste (≤ 5000) | ordre = ordre de jeu |
 
@@ -44,6 +45,7 @@ Extensions de médias autorisées : `.jpg .jpeg .png .gif .webp` (images), `.mp3
 | `qcm_correct_index` | entier, indice (à partir de 0) de la bonne option — obligatoire pour `qcm` |
 | `host_note` | réponse attendue/anecdote pour l'animateur (utile en buzzer/direct : y mettre **la réponse**) |
 | `hint` | indice affichable |
+| `difficulty` | `1` facile, `2` moyen, `3` difficile (indicatif, animateur seulement, filtrable dans l'Atelier). Facultatif mais utile : renseigne-le quand l'utilisateur parle de répartition de difficulté |
 | `teaser` | annonce affichée avant la question (≤ 1000). **Obligatoire si joker ou pari est activé** sur l'épreuve |
 | `media_url` | lien **YouTube ou Spotify** d'un morceau/clip (pas de playlist ni d'album) ; réécrit en lien canonique à l'import |
 | `media_start` | secondes de départ (YouTube seulement) |
@@ -55,11 +57,12 @@ Pour un buzzer ou une réponse directe, la bonne réponse n'a pas de champ dédi
 { "name": "Soirée Culture G", "description": "Soirée de 1 h 15 en 5 manches, du plus facile au plus piégeux.", "show_menu_on_display": true,
   "vote_settings": { "auto": false, "count": 0, "duration": 30, "live": false, "autoLaunch": false },
   "fx_rules": { "enabled": true, "phones": false, "rules": [ { "event": "first-correct", "fx": "confetti", "caption": "🎉 {team} !", "epreuve": null } ] },
-  "epreuves": [ { "name": "Géographie", "response_type_override": null, "default_points_override": null, "mode_override": null } ] }
+  "epreuves": [ { "name": "Géographie", "response_type_override": null, "default_points_override": null, "mode_override": null, "duration_override": null, "pick_count": null } ] }
 ```
 - `description` (≤ 500 car.) : petit texte pour choisir le scénario dans la liste de l'animateur (durée, ambiance, public, particularité). **Toujours le renseigner.**
 - `epreuves[].name` doit correspondre à une épreuve de l'archive (ou déjà présente sur la plateforme) ; l'ordre de la liste = ordre de jeu. Une même épreuve peut apparaître plusieurs fois.
 - `mode_override` : sous-ensemble de `mode_settings` qui remplace celui de l'épreuve pour ce scénario seulement (ex. `{"bet": {"enabled": true}}`).
+- `duration_override` : durée prévue de l'étape en minutes (1–600) pour ce scénario ; `null` = estimation automatique. `pick_count` : **pioche** — ne jouer que N questions (≥ 1) tirées au hasard à chaque partie (utile pour une grosse banque de questions ; `null` = toutes). Une épreuve de 40 questions avec `pick_count: 8` donne une manche différente à chaque soirée.
 - `vote_settings` : `auto` (vote automatique après chaque épreuve), `count` (0–8 options, 0 = toutes), `duration` (0–600 s, 0 = clôture manuelle), `live` (votes visibles en direct), `autoLaunch` (lance l'épreuve gagnante).
 - `fx_rules` : voir `fx-rules.md`.
 - Un scénario de même nom que l'existant est ignoré à l'import par défaut : choisis un nom précis (date, public) pour éviter la collision.

@@ -103,6 +103,8 @@ def validate(path):
         qs = e.get('questions')
         if not isinstance(qs, list) or not qs: r.err(w, 'au moins une question attendue'); continue
         if len(qs) < 5: r.warn(w, f'seulement {len(qs)} question(s)')
+        tg = e.get('tags')
+        if tg is not None and (not isinstance(tg, list) or len(tg) > 12 or any(not isinstance(t, str) or not t.strip() or len(t) > 30 for t in tg)): r.err(w, 'tags : liste de 12 textes courts (≤ 30 caractères) au maximum')
         d = e.get('description')
         if d is None or not str(d).strip(): r.warn(w, 'pas de descriptif (« description ») : une phrase pour reconnaître l\'épreuve dans les listes')
         elif not isinstance(d, str) or len(d) > 500: r.err(w, 'description : texte de 500 caractères maximum')
@@ -139,6 +141,7 @@ def validate(path):
             else:
                 if q.get('qcm_options'): r.warn(qw, f'qcm_options ignoré pour une épreuve « {rtype} »')
                 if not q.get('host_note'): r.warn(qw, 'pas de host_note : l\'animateur n\'a pas la réponse sous les yeux')
+            if q.get('difficulty') is not None and (not isint(q['difficulty']) or not 1 <= q['difficulty'] <= 3): r.err(qw, 'difficulty : 1, 2 ou 3')
             if announce and not (isinstance(q.get('teaser'), str) and q['teaser'].strip()): r.err(qw, 'teaser obligatoire (joker/pari activé)')
             if isinstance(q.get('teaser'), str):
                 if len(q['teaser']) > 1000: r.err(qw, 'teaser > 1000 caractères')
@@ -177,6 +180,10 @@ def validate(path):
                 r.warn(lw, f'épreuve « {l.get("name") if isinstance(l, dict) else l} » absente de l\'archive (doit déjà exister sur la plateforme)'); continue
             if l.get('response_type_override') not in (None, *TYPES): r.err(lw, 'response_type_override invalide')
             eff_type = l.get('response_type_override') or names[l['name']].get('response_type', 'buzzer')
+            for key, mx in (('duration_override', 600), ('pick_count', 500)):
+                if l.get(key) is not None and (not isint(l[key]) or not 1 <= l[key] <= mx): r.err(lw, f'{key} : entier de 1 à {mx} (ou null)')
+            pc = l.get('pick_count')
+            if isint(pc) and pc >= len(names[l['name']].get('questions') or []): r.warn(lw, 'pick_count ≥ nombre de questions : toutes seront jouées (pioche inutile)')
             ov = l.get('mode_override')
             check_mode(r, lw + ' › mode_override', ov, eff_type, True)
             if ov and uses_announce(ov) and not uses_announce(names[l['name']].get('mode_settings')):

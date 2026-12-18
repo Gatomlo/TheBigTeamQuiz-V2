@@ -125,6 +125,12 @@ Le **scénario** a aussi un `description` : 1-2 phrases pour le reconnaître dan
 
 Chaque épreuve a un champ `description` (1-2 phrases, ≤ 500 car.) qui aide l'animateur à choisir dans ses listes : le **principe** et la **particularité** (« Blind test : la réponse est toujours le prénom d'un Michel célèbre. », « Quatre indices de plus en plus faciles, une seule réponse par équipe »). Renseigne-le **toujours** à la création, et pour les épreuves existantes qui n'en ont pas lors d'une complétion. Ce n'est ni la consigne d'animation (`host_note`) ni un spoiler : pas de réponses dedans.
 
+## Champs facultatifs de pilotage (à proposer, jamais imposer)
+- `difficulty` (1 🟢 / 2 🟡 / 3 🔴) par question : renseigne-le dès que l'utilisateur parle de répartition de difficulté ; il sert de filtre dans l'Atelier.
+- `tags` (étiquettes libres) par épreuve : reprends le vocabulaire de l'utilisateur (« soirée 80 », « famille »).
+- `duration_override` (minutes) et `pick_count` (pioche de N questions au hasard) **par étape de scénario** : propose la pioche quand une épreuve a une grosse banque de questions et que l'utilisateur veut du renouvellement d'une soirée à l'autre ; fixe la durée quand il annonce un créneau précis.
+Voir `references/format.md`.
+
 ## Modifier ou compléter un quiz existant (archive fournie)
 Quand l'utilisateur fournit un ZIP/`quiz.json` d'épreuve ou de scénario (export de l'Atelier, ou ancien livrable) pour le corriger, l'enrichir ou combler des manques, **ne repars pas de zéro** : modifie l'existant. Le « Mettre à jour » de l'import remplace l'épreuve en entier (questions comprises), donc tout ce que tu omets est perdu.
 
