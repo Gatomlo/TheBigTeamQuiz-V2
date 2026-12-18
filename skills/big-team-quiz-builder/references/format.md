@@ -64,3 +64,6 @@ Pour un buzzer ou une réponse directe, la bonne réponse n'a pas de champ dédi
 
 ## Effets personnalisés (`fx`, facultatif)
 `{ "key": "fx-bravo-1", "name": "Bravo", "media": "medias/bravo.gif", "sound": "medias/applause.mp3", "animation": "confetti", "jingle": null, "duration": 4000, "caption": "Bravo !" }` — `key` : 3–60 caractères `[A-Za-z0-9_-]`, `duration` en **millisecondes**. Utilisable ensuite dans `fx_rules` par sa `key`.
+
+## Import : gestion des noms déjà présents
+`POST /api/import?conflict=` (case à cocher dans l'Atelier) : `skip` (défaut) réutilise l'épreuve de même nom et ignore le scénario de même nom ; `copy` crée « Nom (2) » ; **`replace`** (« Mettre à jour ») remplace le contenu de l'épreuve (réglages + toutes les questions) et le déroulé du scénario de même nom, en conservant leurs identifiants.
