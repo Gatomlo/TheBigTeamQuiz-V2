@@ -331,3 +331,12 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 
 .phoneMessageImage { max-width: 100%; max-height: 40vh; border-radius: 12px; margin-bottom: 12px; }
 #displayMessageOverlay { z-index: 200; }
+
+/* Modes de jeu : annonce (joker / pari), vies, series */
+.modeStatus { margin: 10px 0 0; font-weight: 600; font-size: .95rem; color: var(--sand); }
+.modeStatus[hidden], .announceBlock[hidden], .betRow[hidden] { display: none; }
+.announceBlock { margin-top: 12px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.announceLabel { margin: 0; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; font-size: .8rem; }
+.jokerButton.isOn { background: linear-gradient(135deg, var(--pb), var(--pc)); color: #2b1100; border-color: transparent; }
+.betRow { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
+.betRow label { font-weight: 700; }

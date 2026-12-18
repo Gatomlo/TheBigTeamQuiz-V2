@@ -230,6 +230,19 @@
                   <div id="answersReceivedList"></div>
                 </div>
                 <div id="questionBuzzStatus" class="questionBuzzStatus" hidden></div>
+                <div id="modePanel" class="modePanel" hidden>
+                  <div class="modeHead"><span id="modeLabel"></span><span id="modeCountdown" class="modeCountdown"></span></div>
+                  <div id="modeAnnounce" class="modeAnnounce" hidden>
+                    <div class="modeTeaser">📣 <span id="modeTeaserText"></span></div>
+                    <div class="modeHelp" id="modeAnnounceHelp">Jokers et paris : les équipes décident sur leur téléphone.</div>
+                    <button id="revealQuestionButton" type="button" class="btn btn-warning btn-sm w-100 modeControl">👁 Révéler la question</button>
+                  </div>
+                  <div id="modeTeams" class="modeChips"></div>
+                  <div class="modeActions modeControl">
+                    <button id="closeQuestionButton" type="button" class="btn btn-outline-secondary btn-sm" hidden>🏁 Clôturer la question</button>
+                    <button id="releaseHoldButton" type="button" class="btn btn-outline-secondary btn-sm" hidden>✋ Libérer la main</button>
+                  </div>
+                </div>
                 <button id="startEpreuveButton" type="button" class="btn btn-success btn-lg w-100 mt-2" hidden>▶ Lancer l'épreuve</button>
               </div>
             </div>
@@ -595,6 +608,7 @@
                     <div><label class="atLbl" for="epreuveDefaultPointsInput">Points par question</label><input type="number" class="form-control form-control-sm" id="epreuveDefaultPointsInput" value="10"></div>
                     <div><label class="atLbl" for="epreuveTimerSecondsInput">Temps limité <small>(secondes, 0 = illimité)</small></label><input type="number" min="0" class="form-control form-control-sm" id="epreuveTimerSecondsInput" value="0"></div>
                   </div>
+                  <div id="epreuveModeBlock" class="atModeBlock"></div>
                   <label class="atLbl" for="epreuveHostNoteInput">Consigne pour l'animateur <small>(jamais visible des joueurs ni du display)</small></label>
                   <textarea class="form-control form-control-sm" id="epreuveHostNoteInput" rows="2"></textarea>
                   <div class="atRowEnd"><button id="deleteEpreuveButton" type="button" class="atBtn atDel atSm">Supprimer l'épreuve</button></div>
@@ -617,6 +631,11 @@
                 <div class="atPad">
                   <label class="atLbl atFirst" for="questionTextInput">Question <small>(affichée aux équipes)</small></label>
                   <textarea class="form-control form-control-sm" id="questionTextInput" rows="2"></textarea>
+
+                  <div id="questionTeaserBlock" class="atTeaser">
+                    <label class="atLbl" for="questionTeaserInput">Annonce du thème <small>(montrée aux équipes <b>avant</b> la question, pour décider du joker ou du pari)</small></label>
+                    <input type="text" class="form-control form-control-sm" id="questionTeaserInput" maxlength="140" placeholder="Ex. Cinéma des années 80">
+                  </div>
 
                   <label class="atLbl" for="questionHostNoteInput">Réponse <small>(animateur uniquement)</small></label>
                   <input type="text" class="form-control form-control-sm" id="questionHostNoteInput">

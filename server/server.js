@@ -5,6 +5,7 @@ const express = require('express');
 const http = require('http');
 const multer = require('multer');
 const playlist = require('./playlist');
+const gm = require('./gamemodes');
 const gatewayBridge = require('./gateway-bridge');
 const { Server } = require('socket.io');
 const { DatabaseSync } = require('node:sqlite'); // module natif Node (>= 22.5), zero dependance npm
@@ -154,6 +155,9 @@ ensureColumn('questions', 'media_start', 'INTEGER'); // debut de lecture en seco
 ensureColumn('questions', 'hint', 'TEXT'); // indice/anecdote, distinct de host_note (la reponse)
 ensureColumn('scenarios', 'show_menu_on_display', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('scenarios', 'vote_settings', 'TEXT'); // JSON : reglages par defaut du vote de l'epreuve suivante (voir normalizeVoteSettings)
+ensureColumn('epreuves', 'mode_settings', 'TEXT'); // JSON : mode de jeu + modificateurs (voir gamemodes.js)
+ensureColumn('questions', 'teaser', 'TEXT'); // annonce du theme, montree avant la question (joker / pari)
+ensureColumn('scenario_epreuves', 'mode_override', 'TEXT'); // JSON partiel : surcharge des reglages de mode pour ce scenario
 ensureColumn('games', 'epreuves_played', 'TEXT');
 ensureColumn('games', 'share_token', 'TEXT');
 
@@ -209,16 +213,16 @@ app.delete('/api/games/:id', (req, res) => {
 
 // ---- Epreuves / questions ----
 const listEpreuvesStmt = db.prepare('SELECT * FROM epreuves ORDER BY id');
-const insertEpreuveStmt = db.prepare('INSERT INTO epreuves (name, response_type, category, default_points, timer_enabled, timer_seconds, host_note) VALUES (?, ?, ?, ?, ?, ?, ?)');
-const updateEpreuveStmt = db.prepare('UPDATE epreuves SET name=?, response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=? WHERE id=?');
+const insertEpreuveStmt = db.prepare('INSERT INTO epreuves (name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+const updateEpreuveStmt = db.prepare('UPDATE epreuves SET name=?, response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=?, mode_settings=? WHERE id=?');
 const deleteEpreuveStmt = db.prepare('DELETE FROM epreuves WHERE id=?');
 const deleteQuestionsForEpreuveStmt = db.prepare('DELETE FROM questions WHERE epreuve_id=?');
 const deleteScenarioEpreuvesForEpreuveStmt = db.prepare('DELETE FROM scenario_epreuves WHERE epreuve_id=?');
 
 const listQuestionsForEpreuveStmt = db.prepare('SELECT * FROM questions WHERE epreuve_id=? ORDER BY order_index');
 const nextOrderIndexStmt = db.prepare('SELECT COALESCE(MAX(order_index), -1) + 1 AS next FROM questions WHERE epreuve_id=?');
-const insertQuestionStmt = db.prepare('INSERT INTO questions (epreuve_id, order_index, text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)');
-const updateQuestionStmt = db.prepare('UPDATE questions SET text=?, images=?, audio_path=?, video_path=?, qcm_options=?, qcm_correct_index=?, host_note=?, hint=?, media_url=?, media_start=? WHERE id=?');
+const insertQuestionStmt = db.prepare('INSERT INTO questions (epreuve_id, order_index, text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start, teaser) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
+const updateQuestionStmt = db.prepare('UPDATE questions SET text=?, images=?, audio_path=?, video_path=?, qcm_options=?, qcm_correct_index=?, host_note=?, hint=?, media_url=?, media_start=?, teaser=? WHERE id=?');
 const updateQuestionOrderStmt = db.prepare('UPDATE questions SET order_index=? WHERE id=?');
 const getQuestionStmt = db.prepare('SELECT * FROM questions WHERE id=?');
 const deleteQuestionStmt = db.prepare('DELETE FROM questions WHERE id=?');
@@ -260,7 +264,7 @@ app.post('/api/import-playlist', async (req, res) => {
     const label = (t) => (t.artist ? t.artist + ' — ' : '') + t.title;
     const epreuveId = Number(insertEpreuveStmt.run(
       (b.name || pl.name).toString().slice(0, 120), responseType, 'Musique', Number(b.default_points) || 10,
-      1, Number(b.timer_seconds) || 30, null
+      1, Number(b.timer_seconds) || 30, null, null
     ).lastInsertRowid);
     const questionText = (b.question_text || 'Quel est ce morceau ?').toString();
     tracks.forEach((t, i) => {
@@ -279,7 +283,7 @@ app.post('/api/import-playlist', async (req, res) => {
       insertQuestionStmt.run(
         epreuveId, i, questionText, '[]', null, null,
         options ? JSON.stringify(options) : null, correct,
-        label(t), null, playlist.canonicalUrl(p), p.provider === 'youtube' ? start : null
+        label(t), null, playlist.canonicalUrl(p), p.provider === 'youtube' ? start : null, null
       );
     });
     res.json({ id: epreuveId, name: pl.name, count: tracks.length });
@@ -290,24 +294,28 @@ app.post('/api/import-playlist', async (req, res) => {
 
 app.get('/api/epreuves', (req, res) => {
   const epreuves = listEpreuvesStmt.all();
-  res.json(epreuves.map((e) => ({ ...e, questions: listQuestionsForEpreuveStmt.all(e.id).map(parseQuestionRow) })));
+  res.json(epreuves.map((e) => ({ ...e, mode_settings: gm.normalizeModeSettings(e.mode_settings), questions: listQuestionsForEpreuveStmt.all(e.id).map(parseQuestionRow) })));
 });
 
 app.post('/api/epreuves', (req, res) => {
-  const { name, response_type, category, default_points, timer_enabled, timer_seconds, host_note } = req.body || {};
+  const { name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings } = req.body || {};
   if (!name || !['buzzer', 'qcm', 'direct'].includes(response_type)) return res.status(400).json({ error: 'invalid' });
   const id = insertEpreuveStmt.run(
     name, response_type, category || null, Number(default_points) || 10,
-    timer_enabled ? 1 : 0, Number(timer_seconds) || 30, host_note || null
+    timer_enabled ? 1 : 0, Number(timer_seconds) || 30, host_note || null,
+    JSON.stringify(gm.normalizeModeSettings(mode_settings))
   ).lastInsertRowid;
   res.json({ id });
 });
 
 app.put('/api/epreuves/:id', (req, res) => {
-  const { name, response_type, category, default_points, timer_enabled, timer_seconds, host_note } = req.body || {};
+  const { name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings } = req.body || {};
+  // Sans mode_settings dans la requete (ancien client), on conserve les reglages existants.
+  const existing = db.prepare('SELECT mode_settings FROM epreuves WHERE id=?').get(req.params.id);
+  const modeJson = JSON.stringify(gm.normalizeModeSettings(mode_settings !== undefined ? mode_settings : (existing && existing.mode_settings)));
   updateEpreuveStmt.run(
     name, response_type, category || null, Number(default_points) || 10,
-    timer_enabled ? 1 : 0, Number(timer_seconds) || 30, host_note || null,
+    timer_enabled ? 1 : 0, Number(timer_seconds) || 30, host_note || null, modeJson,
     req.params.id
   );
   res.json({ ok: true });
@@ -321,7 +329,7 @@ app.delete('/api/epreuves/:id', (req, res) => {
 });
 
 app.post('/api/epreuves/:id/questions', (req, res) => {
-  const { text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start } = req.body || {};
+  const { text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start, teaser } = req.body || {};
   const media = normalizeMedia(media_url, media_start);
   const orderIndex = nextOrderIndexStmt.get(req.params.id).next;
   const id = insertQuestionStmt.run(
@@ -329,19 +337,19 @@ app.post('/api/epreuves/:id/questions', (req, res) => {
     JSON.stringify(images || []), audio_path || null, video_path || null,
     qcm_options ? JSON.stringify(qcm_options) : null,
     typeof qcm_correct_index === 'number' ? qcm_correct_index : null,
-    host_note || null, hint || null, media.url, media.start
+    host_note || null, hint || null, media.url, media.start, (teaser || '').trim() || null
   ).lastInsertRowid;
   res.json({ id });
 });
 
 app.put('/api/questions/:id', (req, res) => {
-  const { text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start } = req.body || {};
+  const { text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start, teaser } = req.body || {};
   const media = normalizeMedia(media_url, media_start);
   updateQuestionStmt.run(
     text || null, JSON.stringify(images || []), audio_path || null, video_path || null,
     qcm_options ? JSON.stringify(qcm_options) : null,
     typeof qcm_correct_index === 'number' ? qcm_correct_index : null,
-    host_note || null, hint || null, media.url, media.start,
+    host_note || null, hint || null, media.url, media.start, (teaser || '').trim() || null,
     req.params.id
   );
   res.json({ ok: true });
@@ -390,12 +398,12 @@ const insertScenarioStmt = db.prepare('INSERT INTO scenarios (name, show_menu_on
 const updateScenarioStmt = db.prepare('UPDATE scenarios SET name=?, show_menu_on_display=?, vote_settings=? WHERE id=?');
 const deleteScenarioStmt = db.prepare('DELETE FROM scenarios WHERE id=?');
 const deleteScenarioEpreuvesStmt = db.prepare('DELETE FROM scenario_epreuves WHERE scenario_id=?');
-const insertScenarioEpreuveStmt = db.prepare('INSERT INTO scenario_epreuves (scenario_id, epreuve_id, order_index, response_type_override, default_points_override) VALUES (?,?,?,?,?)');
+const insertScenarioEpreuveStmt = db.prepare('INSERT INTO scenario_epreuves (scenario_id, epreuve_id, order_index, response_type_override, default_points_override, mode_override) VALUES (?,?,?,?,?,?)');
 const listScenarioEpreuvesStmt = db.prepare(`
   SELECT se.*, e.name AS epreuve_name, e.response_type AS epreuve_response_type,
          e.default_points AS epreuve_default_points, e.category AS epreuve_category,
          e.timer_enabled AS epreuve_timer_enabled, e.timer_seconds AS epreuve_timer_seconds,
-         e.host_note AS epreuve_host_note
+         e.host_note AS epreuve_host_note, e.mode_settings AS epreuve_mode_settings
   FROM scenario_epreuves se
   JOIN epreuves e ON e.id = se.epreuve_id
   WHERE se.scenario_id = ?
@@ -424,9 +432,22 @@ function normalizeVoteSettings(raw) {
   };
 }
 
+function overrideJson(raw) {
+  const o = gm.sanitizeOverride(raw);
+  return o ? JSON.stringify(o) : null;
+}
+
 app.get('/api/scenarios', (req, res) => {
   const scenarios = listScenariosStmt.all();
-  res.json(scenarios.map((s) => ({ ...s, vote_settings: normalizeVoteSettings(s.vote_settings), epreuves: listScenarioEpreuvesStmt.all(s.id) })));
+  res.json(scenarios.map((s) => ({
+    ...s,
+    vote_settings: normalizeVoteSettings(s.vote_settings),
+    epreuves: listScenarioEpreuvesStmt.all(s.id).map((se) => ({
+      ...se,
+      mode_override: gm.sanitizeOverride(se.mode_override),
+      epreuve_mode_settings: gm.normalizeModeSettings(se.epreuve_mode_settings)
+    }))
+  })));
 });
 
 app.post('/api/scenarios', (req, res) => {
@@ -434,7 +455,7 @@ app.post('/api/scenarios', (req, res) => {
   if (!name) return res.status(400).json({ error: 'invalid' });
   const id = insertScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(vote_settings))).lastInsertRowid;
   (epreuves || []).forEach((e, i) => {
-    insertScenarioEpreuveStmt.run(id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null);
+    insertScenarioEpreuveStmt.run(id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override));
   });
   res.json({ id });
 });
@@ -447,7 +468,7 @@ app.put('/api/scenarios/:id', (req, res) => {
   updateScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, voteJson, req.params.id);
   deleteScenarioEpreuvesStmt.run(req.params.id);
   (epreuves || []).forEach((e, i) => {
-    insertScenarioEpreuveStmt.run(req.params.id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null);
+    insertScenarioEpreuveStmt.run(req.params.id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override));
   });
   res.json({ ok: true });
 });
@@ -660,6 +681,17 @@ function capForMode() {
   return config.buzzMode === 'podium3' ? 3 : 1;
 }
 
+// Modes de jeu : une equipe eliminee ne buzze plus ; en mort subite, seule l'equipe qui a la main peut buzzer.
+function buzzAllowedByMode(team) {
+  const info = currentQuestionInfo();
+  if (!info || !info.modeSettings) return true;
+  const s = info.modeSettings;
+  if (game.q && game.q.phase === 'announce') return false;
+  if (isEliminated(team, s)) return false;
+  if (s.mode === 'suddendeath' && game.mode.holder && game.mode.holder !== team) return false;
+  return true;
+}
+
 function freshRound() {
   return {
     open: false,           // une manche de buzz est en cours pour la question actuelle
@@ -703,6 +735,8 @@ function startReflectionTimer(ms) {
     reflectionTimer = null;
     round.reflectionEndsAt = null;
     round.open = false;
+    const timeoutInfo = currentQuestionInfo();
+    if (timeoutInfo && timeoutInfo.modeSettings.mode === 'suddendeath') game.mode.holder = null; // "dans les temps" : la main est perdue
     game.mediaPlaying = false; // temps ecoule : la piste s'arrete en meme temps que le verrouillage des buzzers
     round.lastResult = { team: null, correct: false, points: null, ts: Date.now(), timeout: true }; // "Trop tard" sur le display
     broadcastState();
@@ -762,10 +796,18 @@ function handleWrong() {
   const wrongIdx = round.activeIndex;
   if (wrongIdx === null) return;
   const wrongTeam = round.buzzes[wrongIdx].team;
+  let penalty = 0;
+  const info = currentQuestionInfo();
+  if (autoActive(info) && game.q && game.q.phase === 'play' && !game.q.settled) {
+    // Modes de jeu : penalite, pari perdu, vie perdue, serie remise a zero (annulable, voir undo-auto).
+    captureUndo('wrong', wrongTeam);
+    penalty = scoreWrong(wrongTeam, info).lost;
+    commitUndo();
+  }
   // Resultat transitoire affiche brievement sur le display (voir syncMediaPlayback
   // cote client) : la musique/le minuteur reprennent ensuite normalement, ce n'est
   // pas la fin de la question (contrairement a une bonne reponse, cf resolve-correct).
-  round.lastResult = { team: wrongTeam, correct: false, points: 0, ts: Date.now() };
+  round.lastResult = { team: wrongTeam, correct: false, points: 0, penalty, ts: Date.now() };
   if (config.excludeWrongTeamAfterCooldown && !round.excludedTeams.includes(wrongTeam)) {
     round.excludedTeams.push(wrongTeam);
   }
@@ -790,7 +832,10 @@ let game = {
   mediaSeekSeconds: 0,     // derniere position demandee par le gestionnaire (glissement de la barre de lecture)
   mediaSeekToken: 0,       // incremente a chaque demande de positionnement : permet aux clients de detecter une NOUVELLE demande (vs. rejouer la meme au prochain etat recu)
   answers: {},       // { teamName: { value, ts } }
-  validations: {}     // { teamName: 'correct' | 'wrong' }
+  validations: {},    // { teamName: { status: 'correct' | 'wrong', points } }
+  q: null,             // etat de la question courante pour les modes de jeu (voir freshQuestionState)
+  mode: freshModeState(), // etat des modes de jeu pour l'epreuve courante (vies, series, main, ...)
+  jokersUsedScenario: {}   // { team: nombre de jokers joues depuis le lancement du scenario }
 };
 
 // Choisit une epreuve du scenario (question 1 armee, previsualisable cote
@@ -807,6 +852,9 @@ function launchEpreuve(epreuveId) {
   game.epreuveStarted = false;
   game.answers = {};
   game.validations = {};
+  game.q = null;
+  game.mode = freshModeState();
+  clearDecisionTimer();
   game.mediaPlaying = false; // rien ne doit jouer avant le clic explicite sur "Lancer l'epreuve"
   if (!game.playedEpreuveIds.includes(epreuveId)) game.playedEpreuveIds.push(epreuveId);
   if (!sessionPlayedEpreuveNames.includes(game.scenario.epreuves[idx].name)) {
@@ -959,6 +1007,7 @@ function loadScenarioIntoMemory(scenarioId) {
     timer_enabled: !!link.epreuve_timer_enabled,
     timer_seconds: link.epreuve_timer_seconds,
     host_note: link.epreuve_host_note,
+    mode_settings: gm.mergeModeSettings(link.epreuve_mode_settings, link.mode_override, link.response_type_override || link.epreuve_response_type),
     questions: listQuestionsForEpreuveStmt.all(link.epreuve_id).map(parseQuestionRow)
   }));
   return { id: scenario.id, name: scenario.name, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: normalizeVoteSettings(scenario.vote_settings), epreuves };
@@ -977,6 +1026,7 @@ function currentQuestionInfo() {
     timerEnabled: epreuve.timer_enabled,
     timerSeconds: epreuve.timer_seconds,
     hostNote: epreuve.host_note,
+    modeSettings: epreuve.mode_settings,
     epreuveIndex: game.epreuveIndex,
     questionIndex: game.questionIndex,
     totalEpreuves: game.scenario.epreuves.length,
@@ -985,16 +1035,253 @@ function currentQuestionInfo() {
   };
 }
 
+// ---- Modes de jeu : etat et calcul des points (voir gamemodes.js) ----
+// Etat d'epreuve (reinitialise au choix de l'epreuve) : vies, series de bonnes reponses, main (mort subite)...
+function freshModeState() {
+  return { lives: {}, streak: {}, jokersUsed: {}, catchupScores: {}, holder: null, eliminationWinner: null };
+}
+// Etat de la question courante : phase 'announce' (theme annonce, jokers/paris) puis 'play'.
+function freshQuestionState() {
+  return { phase: 'play', openedAt: Date.now(), decisionEndsAt: null, decisions: {}, correct: [], awarded: {}, betResults: {}, settled: false };
+}
+let decisionTimer = null;
+function clearDecisionTimer() {
+  if (decisionTimer) { clearTimeout(decisionTimer); decisionTimer = null; }
+}
+
+function autoActive(info) {
+  return !!(info && info.modeSettings && gm.usesAuto(info.modeSettings));
+}
+function livesOf(team, s) {
+  const v = game.mode.lives[team];
+  return v === undefined ? s.elimination.lives : v;
+}
+function isEliminated(team, s) {
+  return !!(s && s.elimination.enabled && livesOf(team, s) <= 0);
+}
+function jokersLeft(team, s) {
+  if (!s.joker.enabled) return 0;
+  const used = s.joker.scope === 'epreuve' ? (game.mode.jokersUsed[team] || 0) : (game.jokersUsedScenario[team] || 0);
+  return Math.max(0, s.joker.count - used);
+}
+// Ajoute (ou retire) des points ; un score ne descend jamais sous 0. Renvoie la variation reellement appliquee.
+function addScore(team, delta) {
+  const before = teamScores[team] || 0;
+  const after = Math.max(0, before + delta);
+  teamScores[team] = after;
+  return after - before;
+}
+
+// Annulation de la derniere action automatique (bonne/mauvaise reponse) : on retient la variation de score
+// de chaque equipe et l'etat des modes avant l'action, pour tout remettre comme avant.
+let lastAutoUndo = null;
+function captureUndo(kind, team) {
+  lastAutoUndo = {
+    kind, team, key: game.epreuveIndex + '-' + game.questionIndex,
+    scoresBefore: Object.assign({}, teamScores),
+    mode: JSON.parse(JSON.stringify(game.mode)),
+    q: game.q ? JSON.parse(JSON.stringify(game.q)) : null,
+    validations: JSON.parse(JSON.stringify(game.validations)),
+    deltas: null
+  };
+}
+function commitUndo() {
+  if (!lastAutoUndo) return;
+  const deltas = {};
+  teams.forEach((t) => { const d = (teamScores[t] || 0) - (lastAutoUndo.scoresBefore[t] || 0); if (d) deltas[t] = d; });
+  lastAutoUndo.deltas = deltas;
+  delete lastAutoUndo.scoresBefore;
+}
+function undoLastAuto() {
+  const u = lastAutoUndo;
+  lastAutoUndo = null;
+  if (!u || !u.deltas || u.key !== game.epreuveIndex + '-' + game.questionIndex) return false;
+  Object.keys(u.deltas).forEach((t) => { if (teams.includes(t)) teamScores[t] = (teamScores[t] || 0) - u.deltas[t]; });
+  game.mode = u.mode;
+  game.q = u.q;
+  game.validations = u.validations;
+  if (u.kind === 'wrong' && u.team) {
+    const idx = round.excludedTeams.indexOf(u.team);
+    if (idx !== -1) round.excludedTeams.splice(idx, 1);
+  }
+  return true;
+}
+
+function windowMsFor(info) {
+  const s = info.modeSettings;
+  return (info.timerEnabled && info.timerSeconds > 0 ? info.timerSeconds : s.timeWindow) * 1000;
+}
+
+// Bonne reponse d'une equipe : points du mode x joker x chaine x rattrapage (+ mise du pari).
+// opts.elapsedMs : delai de reponse (mode "le temps compte"). Renvoie { points, detail } ; points = variation reelle du score.
+function scoreCorrect(team, info, opts) {
+  const s = info.modeSettings, q = game.q;
+  if (q.correct.includes(team)) return { points: 0, detail: null };
+  const rank = q.correct.length + 1;
+  const dec = q.decisions[team] || {};
+  const scored = !(s.mode === 'bestwins' && rank > 1); // "que le meilleur gagne" : seul le premier a juste marque
+  let gain = null, bonus = 0;
+  if (scored) {
+    gain = gm.computeGain(s, {
+      defaultPoints: info.defaultPoints, rank, elapsedMs: opts.elapsedMs, windowMs: windowMsFor(info),
+      streak: game.mode.streak[team] || 0, jokerPlayed: !!dec.jokerLocked,
+      catchupMult: gm.catchupMultiplier(s, game.mode.catchupScores, team)
+    });
+  }
+  if (dec.bet) {
+    if (scored) { bonus = dec.bet; q.betResults[team] = { stake: dec.bet, won: true }; }
+    else { // pas de points pour cette equipe : la mise est perdue
+      const lost = -addScore(team, -dec.bet);
+      q.betResults[team] = { stake: dec.bet, won: false, lost };
+    }
+  }
+  const applied = addScore(team, (gain ? gain.points : 0) + bonus);
+  q.correct.push(team);
+  q.awarded[team] = (q.awarded[team] || 0) + applied;
+  game.mode.streak[team] = (game.mode.streak[team] || 0) + 1;
+  if (s.mode === 'suddendeath') game.mode.holder = team;
+  return { points: applied, detail: gain ? { base: gain.base, joker: gain.joker, chain: gain.chain, catchup: gain.catchup, bet: bonus, rank } : { rank, bet: bonus } };
+}
+
+function loseBet(team, q) {
+  const dec = q.decisions[team];
+  if (!dec || !dec.bet || q.betResults[team]) return 0;
+  const lost = -addScore(team, -dec.bet);
+  q.betResults[team] = { stake: dec.bet, won: false, lost };
+  return lost;
+}
+
+// Mauvaise reponse : penalite ("que le meilleur gagne"), pari perdu, vie perdue (eliminatoire), serie remise a zero.
+function scoreWrong(team, info) {
+  const s = info.modeSettings, q = game.q;
+  let lost = 0;
+  if (s.mode === 'bestwins' && s.penalty > 0) lost += -addScore(team, -s.penalty);
+  lost += loseBet(team, q);
+  game.mode.streak[team] = 0;
+  if (s.mode === 'suddendeath' && game.mode.holder === team) game.mode.holder = null;
+  if (s.elimination.enabled) {
+    game.mode.lives[team] = Math.max(0, livesOf(team, s) - 1);
+    checkEliminationEnd(s);
+  }
+  return { lost };
+}
+
+// Eliminatoire : la derniere equipe encore en jeu (parmi au moins 2) reçoit le bonus.
+function checkEliminationEnd(s) {
+  if (!s.elimination.enabled || game.mode.eliminationWinner !== null || teams.length < 2) return;
+  const alive = teams.filter((t) => !isEliminated(t, s));
+  if (alive.length === 1) {
+    game.mode.eliminationWinner = alive[0];
+    addScore(alive[0], s.elimination.bonus);
+  } else if (alive.length === 0) {
+    game.mode.eliminationWinner = '';
+  }
+}
+
+// Reponse d'une equipe (qcm/direct) jugee par le serveur : enregistre la validation affichee aux equipes.
+function scoreAnswer(team, info, correct) {
+  const answer = game.answers[team];
+  if (correct) {
+    const r = scoreCorrect(team, info, { elapsedMs: answer ? answer.ts - game.q.openedAt : 0 });
+    game.validations[team] = { status: 'correct', points: r.points, detail: r.detail };
+  } else {
+    const r = scoreWrong(team, info);
+    game.validations[team] = { status: 'wrong', points: -r.lost };
+  }
+}
+
+// Fin de la question (navigation, cloture, bonne reponse au buzzer) : les equipes qui n'ont pas eu juste
+// perdent leur serie et leur mise. Une seule fois par question.
+function settleQuestion() {
+  const info = currentQuestionInfo();
+  const q = game.q;
+  if (!info || !q || q.settled || q.phase !== 'play' || !autoActive(info)) return;
+  q.settled = true;
+  teams.forEach((team) => {
+    if (q.correct.includes(team)) return;
+    game.mode.streak[team] = 0;
+    loseBet(team, q);
+  });
+}
+
+// Joker / pari : le theme de la question est annonce, les equipes decident, puis l'animateur (ou le minuteur) revele.
+function startAnnounce(info) {
+  const s = info.modeSettings;
+  game.q.phase = 'announce';
+  game.mediaPlaying = false;
+  round = freshRound();
+  clearDecisionTimer();
+  if (s.decisionSeconds > 0) {
+    game.q.decisionEndsAt = Date.now() + s.decisionSeconds * 1000;
+    decisionTimer = setTimeout(() => {
+      decisionTimer = null;
+      if (revealQuestion()) broadcastState();
+    }, s.decisionSeconds * 1000);
+  }
+}
+
+// Enregistre le choix d'une equipe pendant l'annonce : { joker: bool, bet: nombre }. Modifiable jusqu'a la revelation.
+function setDecision(team, payload) {
+  const info = currentQuestionInfo();
+  const q = game.q;
+  if (!info || !q || q.phase !== 'announce') return { ok: false, error: 'Les choix ne sont pas ouverts.' };
+  if (typeof team !== 'string' || !teams.includes(team)) return { ok: false, error: 'Équipe inconnue.' };
+  const s = info.modeSettings;
+  if (isEliminated(team, s)) return { ok: false, error: 'Votre équipe est éliminée.' };
+  payload = payload || {};
+  const joker = !!(s.joker.enabled && payload.joker && jokersLeft(team, s) > 0);
+  const bet = s.bet.enabled ? gm.clampBet(payload.bet, teamScores[team] || 0) : 0;
+  q.decisions[team] = { joker, bet };
+  return { ok: true, decision: { joker, bet } };
+}
+
+// Fin de l'annonce : verrouille les choix (le joker est alors consomme) et ouvre vraiment la question.
+function revealQuestion() {
+  const info = currentQuestionInfo();
+  const q = game.q;
+  if (!info || !q || q.phase !== 'announce') return false;
+  clearDecisionTimer();
+  q.decisionEndsAt = null;
+  const s = info.modeSettings;
+  Object.keys(q.decisions).forEach((team) => {
+    const d = q.decisions[team];
+    if (d.joker && jokersLeft(team, s) > 0) {
+      d.jokerLocked = true;
+      game.jokersUsedScenario[team] = (game.jokersUsedScenario[team] || 0) + 1;
+      game.mode.jokersUsed[team] = (game.mode.jokersUsed[team] || 0) + 1;
+    } else {
+      d.joker = false;
+    }
+    d.bet = gm.clampBet(d.bet, teamScores[team] || 0);
+  });
+  beginQuestionPlay(info);
+  return true;
+}
+
 function openCurrentQuestion() {
   game.answers = {};
   game.validations = {};
-  game.mediaPlaying = true; // nouvelle question : la piste audio/video demarre automatiquement
   game.mediaSeekSeconds = 0;
   game.mediaSeekToken++; // nouvelle piste : tout positionnement demande sur la precedente ne doit pas s'appliquer ici
   displayMessage = null; // une question prend le relais de tout message libre laisse sur le display
   clearAnswerDeadlineTimer();
   clearReflectionTimer();
+  clearDecisionTimer();
+  lastAutoUndo = null;
+  game.q = freshQuestionState();
   const info = currentQuestionInfo();
+  if (info && info.modeSettings && gm.needsAnnounce(info.modeSettings)) {
+    startAnnounce(info);
+    return;
+  }
+  beginQuestionPlay(info);
+}
+
+// Ouvre reellement la question : piste audio/video, manche de buzz, minuteur.
+function beginQuestionPlay(info) {
+  game.q.phase = 'play';
+  game.q.openedAt = Date.now();
+  game.mediaPlaying = true; // nouvelle question : la piste audio/video demarre automatiquement
   if (info && info.responseType === 'buzzer') {
     round = freshRound();
     round.open = true;
@@ -1028,6 +1315,9 @@ function openCurrentQuestion() {
 // Remet le jeu en mode "menu" : plus aucune question active, l'animateur
 // (et le grand ecran) voient la liste des epreuves du scenario a choisir.
 function showEpreuveMenu() {
+  settleQuestion();
+  game.q = null;
+  clearDecisionTimer();
   game.menuVisible = true;
   game.epreuveStarted = false;
   game.answers = {};
@@ -1047,6 +1337,7 @@ function advanceQuestion(delta) {
   if (!epreuve) return;
   const questionIndex = game.questionIndex + delta;
   if (questionIndex < 0) return; // deja la premiere question de cette epreuve
+  settleQuestion();
   if (questionIndex >= epreuve.questions.length) {
     showEpreuveMenu(); // plus de question ici : retour au menu pour choisir la suite
     maybeAutoVote();
@@ -1054,6 +1345,54 @@ function advanceQuestion(delta) {
   }
   game.questionIndex = questionIndex;
   openCurrentQuestion();
+}
+
+// Vue de la question courante pour les clients. Les telephones et le display ne recoivent ni la reponse, ni les
+// notes de l'animateur, ni (pendant l'annonce joker/pari) l'enonce de la question : seulement son theme.
+function currentForClient(includeSecret) {
+  const info = currentQuestionInfo();
+  if (!info) return null;
+  const { modeSettings, ...rest } = info;
+  const announcing = !!(game.q && game.q.phase === 'announce');
+  let question = info.question;
+  if (!includeSecret) {
+    const { host_note, hint, qcm_correct_index, ...pub } = info.question;
+    question = announcing
+      ? { id: pub.id, order_index: pub.order_index, teaser: pub.teaser, text: null, images: [], audio_path: null, video_path: null, qcm_options: null, media_url: null, media_start: null }
+      : pub;
+    rest.hostNote = null;
+  }
+  return { ...rest, question, mode: buildModeInfo(info, includeSecret) };
+}
+
+function buildModeInfo(info, includeSecret) {
+  const s = info.modeSettings, q = game.q;
+  const teamInfo = {};
+  teams.forEach((t) => {
+    teamInfo[t] = {
+      lives: s.elimination.enabled ? livesOf(t, s) : null,
+      eliminated: isEliminated(t, s),
+      jokersLeft: jokersLeft(t, s),
+      streak: game.mode.streak[t] || 0,
+      catchup: Math.round(gm.catchupMultiplier(s, game.mode.catchupScores, t) * 100) / 100
+    };
+  });
+  return {
+    mode: s.mode,
+    auto: gm.usesAuto(s),
+    settings: s,
+    phase: q ? q.phase : 'play',
+    settled: !!(q && q.settled),
+    teaser: info.question.teaser || null,
+    decisionEndsAt: q ? q.decisionEndsAt : null,
+    decidedTeams: q ? Object.keys(q.decisions) : [],
+    decisions: includeSecret && q ? q.decisions : null, // choix joker/pari : secrets jusqu'a la revelation
+    betResults: q && q.phase === 'play' ? q.betResults : {},
+    awarded: q ? q.awarded : {},
+    teams: teamInfo,
+    holder: game.mode.holder,
+    eliminationWinner: game.mode.eliminationWinner
+  };
 }
 
 function currentState(includeSecret) {
@@ -1085,7 +1424,7 @@ function currentState(includeSecret) {
       mediaPlaying: game.mediaPlaying,
       mediaSeekSeconds: game.mediaSeekSeconds,
       mediaSeekToken: game.mediaSeekToken,
-      current: currentQuestionInfo(),
+      current: currentForClient(!!includeSecret),
       answers: game.answers,
       validations: game.validations
     }
@@ -1097,8 +1436,7 @@ function broadcastState() {
   // Le gestionnaire voit toujours les scores du vote ; display et telephones ne
   // les recoivent que si le vote est "en direct" ou clos (voir publicVote).
   const full = currentState(true);
-  const hideSecret = vote && vote.status === 'open' && !vote.live;
-  const redacted = hideSecret ? currentState(false) : full;
+  const redacted = currentState(false); // display et telephones : sans scores du vote cache, sans reponses ni choix secrets
   for (const [id, s] of io.sockets.sockets) {
     s.emit('state', socketRoles.get(id) === 'control' ? full : redacted);
   }
@@ -1107,7 +1445,7 @@ function broadcastState() {
 // Evenements Socket.IO que les joueurs (telephones) et le projecteur ont le droit d'emettre : tout le reste est du
 // pilotage de la partie, reserve a l'animateur. Derriere la passerelle, la poignee de main porte le cookie de session
 // de la passerelle, que identify(req) (fourni par attachToServer) transforme en { user, role }.
-const SOCKET_PUBLIC_EVENTS = new Set(['register-role', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'disconnect']);
+const SOCKET_PUBLIC_EVENTS = new Set(['register-role', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'disconnect']);
 let gatewayIdentify = null;
 
 function registerSocketHandlers() {
@@ -1237,6 +1575,7 @@ io.on('connection', (socket) => {
   // y compris le temps pour buzzer si l'epreuve en a un).
   socket.on('unlock-all', () => {
     if (game.scenario && !game.menuVisible && !game.epreuveStarted) return; // voir open-round
+    if (game.q && game.q.phase === 'announce') return; // la question n'est pas encore revelee
     clearAnswerDeadlineTimer();
     // Capturer le temps qu'il reste AVANT de reinitialiser le round : que le
     // minuteur soit en pause (round.reflectionRemainingMs) ou en train de
@@ -1266,6 +1605,7 @@ io.on('connection', (socket) => {
   // encore repondu (les equipes deja exclues le restent).
   socket.on('unlock-remaining', () => {
     if (game.scenario && !game.menuVisible && !game.epreuveStarted) return; // voir open-round
+    if (game.q && game.q.phase === 'announce') return; // la question n'est pas encore revelee
     clearAnswerDeadlineTimer();
     round.open = true;
     round.buzzes = [];
@@ -1300,6 +1640,7 @@ io.on('connection', (socket) => {
     // Une epreuve de scenario armee mais pas encore demarree ne doit pas pouvoir
     // etre ouverte par ce raccourci : ca passe par "Lancer l'epreuve" uniquement.
     if (game.scenario && !game.menuVisible && !game.epreuveStarted) return;
+    if (game.q && game.q.phase === 'announce') return; // la question n'est pas encore revelee
     clearAnswerDeadlineTimer();
     clearReflectionTimer();
     round = freshRound();
@@ -1317,6 +1658,7 @@ io.on('connection', (socket) => {
     if (!round.open) return;
     if (typeof team !== 'string' || !teams.includes(team)) return;
     if (round.excludedTeams.includes(team)) return;
+    if (!buzzAllowedByMode(team)) return;
     if (round.buzzes.some((b) => b.team === team)) return; // deja buzze pour cette collecte
     if (round.buzzes.length >= capForMode()) return; // podium (ou buzzer unique) deja complet
 
@@ -1365,23 +1707,83 @@ io.on('connection', (socket) => {
   // payload optionnel { points, team } : le montant de points est deja connu cote
   // gestionnaire au moment du clic (modale de points), autant l'annoncer au display
   // plutot que de le re-deviner cote serveur.
-  socket.on('resolve-correct', ({ points, team } = {}) => {
+  // Avec un mode de jeu (ou un modificateur), les points sont calcules ici (payload.points ignore) et
+  // annonces dans l'accuse de reception { ok, auto, team, points } ; sinon l'animateur les a deja saisis.
+  socket.on('resolve-correct', (payload, maybeAck) => {
+    const ack = typeof payload === 'function' ? payload : maybeAck;
+    const { points, team } = (payload && typeof payload === 'object') ? payload : {};
     const resolvedTeam = typeof team === 'string' && team ? team : round.activeTeam;
+    let awarded = typeof points === 'number' ? points : null;
+    let auto = false;
+    const info = currentQuestionInfo();
+    if (resolvedTeam && teams.includes(resolvedTeam) && autoActive(info) && game.q && game.q.phase === 'play' && !game.q.settled) {
+      auto = true;
+      captureUndo('correct', resolvedTeam);
+      const buzz = round.buzzes.find((b) => b.team === resolvedTeam);
+      awarded = scoreCorrect(resolvedTeam, info, { elapsedMs: buzz ? buzz.ts : Date.now() - game.q.openedAt }).points;
+      settleQuestion(); // buzzer : la question est terminee, les autres equipes perdent serie et mise
+      commitUndo();
+    }
     clearAnswerDeadlineTimer();
     clearReflectionTimer();
     round = freshRound();
     if (resolvedTeam) {
-      round.lastResult = { team: resolvedTeam, correct: true, points: typeof points === 'number' ? points : null, ts: Date.now() };
+      round.lastResult = { team: resolvedTeam, correct: true, points: awarded, ts: Date.now() };
       sessionStats.correctCounts[resolvedTeam] = (sessionStats.correctCounts[resolvedTeam] || 0) + 1;
     }
     // Bonne reponse : la question est terminee, pas de reprise de la musique/du minuteur.
     game.mediaPlaying = false;
     broadcastState();
+    if (typeof ack === 'function') ack({ ok: true, auto, team: resolvedTeam, points: awarded });
   });
 
   // Envoye par l'ecran animateur : la reponse de l'equipe active (buzzer) etait mauvaise.
-  socket.on('resolve-wrong', () => {
+  socket.on('resolve-wrong', (payload, maybeAck) => {
+    const ack = typeof payload === 'function' ? payload : maybeAck;
+    const undoBefore = lastAutoUndo;
     handleWrong();
+    broadcastState();
+    if (typeof ack === 'function') ack({ ok: true, auto: lastAutoUndo !== undoBefore && !!lastAutoUndo && lastAutoUndo.kind === 'wrong' });
+  });
+
+  // ---- Modes de jeu ----
+  // Annule la derniere bonne/mauvaise reponse calculee automatiquement (scores, vies, serie, pari).
+  socket.on('undo-auto', (payload, maybeAck) => {
+    const ack = typeof payload === 'function' ? payload : maybeAck;
+    const ok = undoLastAuto();
+    if (ok) broadcastState();
+    if (typeof ack === 'function') ack({ ok });
+  });
+  // Phase d'annonce : un telephone enregistre le joker / la mise de son equipe.
+  socket.on('set-decision', ({ team, joker, bet } = {}, ack) => {
+    const result = setDecision(team, { joker, bet });
+    if (result.ok) broadcastState();
+    if (typeof ack === 'function') ack(result);
+  });
+  // L'animateur revele la question sans attendre la fin du decompte de decision.
+  socket.on('reveal-question', () => {
+    if (revealQuestion()) broadcastState();
+  });
+  // L'animateur clot la question (qcm/direct) : les equipes sans bonne reponse perdent serie et mise.
+  socket.on('close-question', () => {
+    const q = game.q;
+    if (!q || q.phase !== 'play') return;
+    settleQuestion();
+    broadcastState();
+  });
+  // Eliminatoire : l'animateur rend (ou retire) une vie a une equipe.
+  socket.on('adjust-life', ({ team, delta } = {}) => {
+    const info = currentQuestionInfo();
+    if (!info || !teams.includes(team) || !info.modeSettings.elimination.enabled) return;
+    const s = info.modeSettings;
+    const d = delta < 0 ? -1 : 1;
+    game.mode.lives[team] = Math.min(s.elimination.lives + 5, Math.max(0, livesOf(team, s) + d));
+    broadcastState();
+  });
+  // Mort subite : l'animateur libere la main (l'equipe ne repond plus, ou temps depasse).
+  socket.on('release-hold', () => {
+    if (game.mode.holder === null) return;
+    game.mode.holder = null;
     broadcastState();
   });
 
@@ -1402,6 +1804,10 @@ io.on('connection', (socket) => {
     game.epreuveIndex = 0;
     game.questionIndex = 0;
     game.playedEpreuveIds = [];
+    game.q = null;
+    game.mode = freshModeState();
+    game.jokersUsedScenario = {};
+    lastAutoUndo = null;
     clearVote();
     game.showMenuOnDisplay = loaded.show_menu_on_display; // valeur par defaut du scenario, ajustable a la volee ensuite
     displayMessage = null; // le contenu du jeu prend le relais de l'ecran d'attente
@@ -1449,6 +1855,9 @@ io.on('connection', (socket) => {
     }
     persistFinishedSession();
     clearVote();
+    game.mode = freshModeState();
+    game.jokersUsedScenario = {};
+    lastAutoUndo = null;
     teams = [];
     teamScores = {};
     teamSounds = {};
@@ -1510,6 +1919,7 @@ io.on('connection', (socket) => {
   socket.on('start-epreuve', () => {
     if (!game.scenario || game.menuVisible || game.epreuveStarted) return;
     game.epreuveStarted = true;
+    game.mode.catchupScores = Object.assign({}, teamScores); // classement de depart (bonus de rattrapage)
     openCurrentQuestion();
     broadcastState();
   });
@@ -1588,7 +1998,16 @@ io.on('connection', (socket) => {
     if (!info || info.responseType === 'buzzer' || !game.epreuveStarted) return;
     if (typeof team !== 'string' || !teams.includes(team)) return;
     if (game.answers[team]) return;
+    if (game.q && (game.q.phase !== 'play' || game.q.settled)) return; // question pas encore revelee, ou deja cloturee
+    if (isEliminated(team, info.modeSettings)) return;
     game.answers[team] = { value, ts: Date.now() };
+    // QCM avec mode de jeu : la bonne reponse est connue, les points sont attribues tout de suite.
+    const correctIndex = info.question.qcm_correct_index;
+    if (info.responseType === 'qcm' && autoActive(info) && typeof correctIndex === 'number' && game.q) {
+      captureUndo('answer', team);
+      scoreAnswer(team, info, Number(value) === correctIndex);
+      commitUndo();
+    }
     broadcastState();
   });
 
@@ -1598,6 +2017,15 @@ io.on('connection', (socket) => {
     const info = currentQuestionInfo();
     if (!info) return;
     if (typeof team !== 'string' || !teams.includes(team)) return;
+    if (autoActive(info) && game.q && game.q.phase === 'play' && !game.q.settled) {
+      // Modes de jeu : le serveur calcule les points ; une seule validation par equipe et par question.
+      if (game.validations[team] || !game.answers[team]) return;
+      captureUndo('answer', team);
+      scoreAnswer(team, info, !!correct);
+      commitUndo();
+      broadcastState();
+      return;
+    }
     const awarded = correct ? (typeof points === 'number' ? points : info.defaultPoints) : 0;
     game.validations[team] = { status: correct ? 'correct' : 'wrong', points: awarded };
     if (correct) {

@@ -431,6 +431,18 @@ function isPrimaryMediaScreen(state){
   return APP_MODE === 'control' && !state.displayConnected;
 }
 
+// Pastilles de mode a cote d'une equipe : vies, serie de bonnes reponses, main (mort subite), elimination.
+function modeChipExtras(state, name){
+  var mode = state.game && state.game.current && state.game.epreuveStarted ? state.game.current.mode : null;
+  var t = mode && mode.teams && mode.teams[name];
+  if(!t) return '';
+  var out = '';
+  if(t.eliminated) return ' 💀';
+  if(t.lives !== null && t.lives !== undefined) out += ' ' + new Array(Math.min(t.lives, 5) + 1).join('❤');
+  if(t.streak >= 2 && mode.settings.chain.enabled) out += ' 🔥x' + Math.min(t.streak + 1, mode.settings.chain.cap);
+  if(mode.holder === name) out += ' ✋';
+  return out;
+}
 var lastDisplayedTeamScores = {};
 function renderDisplayBanner(state){
   if(APP_MODE !== 'display') return;
@@ -443,7 +455,7 @@ function renderDisplayBanner(state){
     // sinon ca clignoterait en permanence pour rien.
     var justChanged = lastDisplayedTeamScores[name] !== undefined && lastDisplayedTeamScores[name] !== score;
     lastDisplayedTeamScores[name] = score;
-    $scores.append('<span class="displayTeamChip' + (justChanged ? ' scoreBump' : '') + '">'+name+' : '+score+'</span>');
+    $scores.append('<span class="displayTeamChip' + (justChanged ? ' scoreBump' : '') + '">'+name+' : '+score+modeChipExtras(state, name)+'</span>');
   });
   // Le compte a rebours du temps de reponse (quand une equipe a la parole) est
   // integre directement dans cette notification plutot que dans un cercle a
@@ -988,7 +1000,7 @@ function renderDisplayResultBanner(state){
     ? '⏰ Trop tard !'
     : (result.correct
       ? '✅ Bonne réponse ' + result.team + (typeof result.points === 'number' ? ' ! +' + result.points + ' points' : ' !')
-      : '❌ Mauvaise réponse ' + result.team);
+      : '❌ Mauvaise réponse ' + result.team + (result.penalty ? ' · −' + result.penalty + ' points' : ''));
   $banner.text(text).removeClass('success error').addClass(result.correct ? 'success' : 'error').addClass('visible');
   if(resultBannerTimer) clearTimeout(resultBannerTimer);
   resultBannerTimer = setTimeout(function(){ $banner.removeClass('visible'); }, 2500);
@@ -1467,13 +1479,14 @@ function handleBuzzState(state){
   }
   previousActiveTeam = activeTeam;
   renderQuestionContent(state);
+  renderModePanel(state);
   renderControlTimer(state);
   syncMediaPlayback(state);
 }
 
 // Rafraichit l'affichage chaque seconde pour faire defiler les decomptes textuels.
 setInterval(function(){ if(lastBuzzState){ renderBuzzResults(lastBuzzState); renderQuestionBuzzStatus(lastBuzzState); renderBuzzLockStatus(lastBuzzState); } }, 1000);
-setInterval(function(){ if(lastBuzzState){ renderDisplayBanner(lastBuzzState); renderDisplayMessageCountdown(lastBuzzState); renderControlTimer(lastBuzzState); renderVoteCountdown(lastBuzzState); renderDisplayVote(lastBuzzState); } }, 250);
+setInterval(function(){ if(lastBuzzState){ renderDisplayBanner(lastBuzzState); renderDisplayMessageCountdown(lastBuzzState); renderControlTimer(lastBuzzState); renderModeCountdown(lastBuzzState); renderVoteCountdown(lastBuzzState); renderDisplayVote(lastBuzzState); } }, 250);
 
 function prefillBuzzSettingsUI(){
   $('#buzzLinkInput').val(BUZZ_SERVER_URL);
@@ -1579,6 +1592,13 @@ $( "#unlockRemainingButton" ).on( "click", function(){
 
 $( "#undoLastValidationButton" ).on( "click", function(){
   if(!lastValidation) return;
+  if(lastValidation.type === 'auto'){
+    setLastValidation(null);
+    if(buzzSocket) buzzSocket.emit('undo-auto', {}, function(res){
+      showToast(res && res.ok ? 'Dernière validation annulée.' : 'Annulation impossible.', res && res.ok ? 'success' : 'error');
+    });
+    return;
+  }
   if(lastValidation.type === 'points'){
     // Retire les points qui viennent d'etre attribues (la meme mecanique que
     // leur attribution : score local + badge + localStorage + sync serveur).
@@ -1660,6 +1680,17 @@ $(document).on('click', '#questionImages img', function(){
 $( "#correctAnswerButton" ).on( "click", function(){
   var teamName = $('#activeTeamName').text();
   $('#activeTeamPanel').prop('hidden', true);
+  var curMode = lastBuzzState && lastBuzzState.game && lastBuzzState.game.current && lastBuzzState.game.current.mode;
+  if(curMode && curMode.auto){
+    // Mode de jeu : le serveur calcule les points (mode, joker, chaine, rattrapage, pari) et les attribue.
+    if(buzzSocket) buzzSocket.emit('resolve-correct', { team: teamName }, function(res){
+      if(res && res.auto){
+        setLastValidation({ type: 'auto' });
+        showToast(teamName + ' : ' + (res.points >= 0 ? '+' : '') + res.points + ' points', 'success');
+      }
+    });
+    return;
+  }
   awardingForBuzz = true;
   $('.team').filter(function(){ return $(this).data('team') === teamName; }).trigger('click');
 });
@@ -1669,7 +1700,9 @@ $( "#wrongAnswerButton" ).on( "click", function(){
   // Ne pas cacher le panneau ici : si le podium promeut l'equipe suivante, il doit
   // rester visible avec le nom mis a jour (voir handleBuzzState). Il ne se cache
   // que si l'etat renvoye par le serveur indique qu'il n'y a plus d'equipe active.
-  if(buzzSocket) buzzSocket.emit('resolve-wrong');
+  if(buzzSocket) buzzSocket.emit('resolve-wrong', {}, function(res){
+    if(res && res.auto) setLastValidation({ type: 'auto' }); // penalite / vie / pari : annulation complete cote serveur
+  });
 });
 
 // Comme "Classement", le Top 10 toutes parties s'affiche sur le grand ecran.
@@ -1828,7 +1861,9 @@ function renderQuestionContent(state){
       : 'Question ' + (game.current.questionIndex + 1) + '/' + game.current.totalQuestionsInEpreuve +
         ' — Épreuve ' + (game.current.epreuveIndex + 1) + '/' + game.current.totalEpreuves
   );
-  $('#questionText').text(q.text || '');
+  var announcing = !!(game.current.mode && game.current.mode.phase === 'announce');
+  $('#questionText').text(announcing && APP_MODE === 'display' ? '📣 ' + (game.current.mode.teaser || 'Thème mystère') : (q.text || ''));
+  $('#questionText').toggleClass('questionAnnounce', announcing && APP_MODE === 'display');
 
   var $images = $('#questionImages');
   $images.html('');
@@ -1872,7 +1907,7 @@ function renderQuestionContent(state){
   }
 
   var isQcmOrDirect = game.current.responseType === 'qcm' || game.current.responseType === 'direct';
-  $('#qcmDirectPanel').prop('hidden', !isQcmOrDirect);
+  $('#qcmDirectPanel').prop('hidden', !isQcmOrDirect || (announcing && APP_MODE === 'display'));
   if(isQcmOrDirect){
     renderAnswersReceived(state);
   }
@@ -1924,6 +1959,65 @@ $( "#toggleMenuOnDisplayButton" ).on( "click", function(){
   buzzSocket.emit('toggle-menu-on-display', !lastBuzzState.game.showMenuOnDisplay);
 });
 
+// ---- Modes de jeu : panneau d'etat (gestionnaire : pilotage ; display : information) ----
+var lastModePanelKey = '';
+function renderModePanel(state){
+  var game = state.game;
+  var mode = game && game.current && game.epreuveStarted ? game.current.mode : null;
+  var $panel = $('#modePanel');
+  if(!mode || !mode.auto){ $panel.prop('hidden', true); lastModePanelKey = ''; return; }
+  var s = mode.settings, announcing = mode.phase === 'announce', isControl = APP_MODE === 'control';
+  var responseType = game.current.responseType;
+  $panel.prop('hidden', false);
+  $('#modeLabel').text('🎮 ' + modeSummary(s));
+  $('#modeAnnounce').prop('hidden', !announcing);
+  $('#modeTeaserText').text(mode.teaser || '(aucune annonce renseignée)');
+  $('#modeAnnounceHelp').text(isControl ? 'Les équipes décident de leur joker / pari sur leur téléphone. Révélez la question quand c\'est prêt.' : 'Jokers et paris : décidez maintenant sur votre téléphone !');
+  $('#closeQuestionButton').prop('hidden', !(isControl && !announcing && responseType !== 'buzzer' && !mode.settled));
+  $('#releaseHoldButton').prop('hidden', !(isControl && s.mode === 'suddendeath' && mode.holder));
+  var key = JSON.stringify([mode.phase, mode.decidedTeams, mode.decisions, mode.teams, mode.holder, mode.eliminationWinner, mode.betResults, mode.awarded, state.teams, isControl]);
+  if(key === lastModePanelKey) return;
+  lastModePanelKey = key;
+  var html = state.teams.map(function(name){
+    var t = mode.teams[name] || {};
+    var bits = [];
+    if(announcing){
+      var decided = mode.decidedTeams.indexOf(name) !== -1;
+      var d = mode.decisions && mode.decisions[name];
+      bits.push(t.eliminated ? '💀' : (decided ? '✓' : '⏳'));
+      if(d && d.joker) bits.push('🃏');
+      if(d && d.bet) bits.push('🎲 ' + d.bet);
+    } else {
+      if(t.eliminated) bits.push('💀 éliminée');
+      else if(t.lives !== null && t.lives !== undefined) bits.push(new Array(Math.min(t.lives, 5) + 1).join('❤') || '—');
+      if(s.chain.enabled && t.streak) bits.push('🔥 série ' + t.streak);
+      if(mode.holder === name) bits.push('✋ la main');
+      if(t.catchup > 1) bits.push('⬆ x' + t.catchup);
+      var br = mode.betResults && mode.betResults[name];
+      if(br) bits.push(br.won ? '🎲 gagné' : '🎲 −' + br.lost);
+      if(mode.awarded && mode.awarded[name]) bits.push('+' + mode.awarded[name]);
+    }
+    if(s.joker.enabled && t.jokersLeft !== undefined && !announcing) bits.push('🃏×' + t.jokersLeft);
+    var lifeBtns = (isControl && s.elimination.enabled)
+      ? ' <button type="button" class="modeLife" data-team="' + escapeHtml(name) + '" data-delta="1" title="Rendre une vie">+❤</button>' : '';
+    return '<span class="modeChip' + (t.eliminated ? ' isOut' : '') + '"><b>' + escapeHtml(name) + '</b> ' + bits.join(' ') + lifeBtns + '</span>';
+  }).join('');
+  if(!announcing && mode.eliminationWinner) html += '<span class="modeChip isWinner">🏆 ' + escapeHtml(mode.eliminationWinner) + ' est la dernière équipe en jeu !</span>';
+  $('#modeTeams').html(html);
+}
+// Decompte de la phase de decision (texte seulement : appele par l'intervalle de 250 ms).
+function renderModeCountdown(state){
+  var mode = state.game && state.game.current ? state.game.current.mode : null;
+  var left = (mode && mode.phase === 'announce' && mode.decisionEndsAt) ? Math.max(0, Math.ceil((mode.decisionEndsAt - Date.now()) / 1000)) : null;
+  $('#modeCountdown').text(left === null ? '' : '⏱ ' + left + ' s');
+}
+$('#revealQuestionButton').on('click', function(){ if(buzzSocket) buzzSocket.emit('reveal-question'); });
+$('#closeQuestionButton').on('click', function(){ if(buzzSocket) buzzSocket.emit('close-question'); });
+$('#releaseHoldButton').on('click', function(){ if(buzzSocket) buzzSocket.emit('release-hold'); });
+$(document).on('click', '.modeLife', function(){
+  if(buzzSocket) buzzSocket.emit('adjust-life', { team: $(this).data('team'), delta: parseInt($(this).data('delta'), 10) || 1 });
+});
+
 function renderAnswersReceived(state){
   var game = state.game;
   var $list = $('#answersReceivedList');
@@ -1939,7 +2033,7 @@ function renderAnswersReceived(state){
     }
     var statusHtml;
     if(APP_MODE === 'display'){
-      var badge = !answer ? '⏳' : (!validation ? '⏳' : (validation.status === 'correct' ? '✅ +' + validation.points : '❌'));
+      var badge = !answer ? '⏳' : (!validation ? '⏳' : (validation.status === 'correct' ? '✅ +' + validation.points : '❌' + (validation.points < 0 ? ' ' + validation.points : '')));
       statusHtml = '<span class="answerStatusBadge">' + badge + '</span>';
     } else if(answer){
       statusHtml = '<button type="button" class="btn btn-sm btn-success validateAnswerBtn" data-team="' + name + '" data-correct="1"' + (validation ? ' disabled' : '') + '>✓</button> '
@@ -2106,6 +2200,128 @@ var atCorrect = -1;   // index de la bonne reponse dans atOpts
 var CATEGORY_ICONS = { cinema: '🎬', musique: '🎵', culture_g: '🧠', culture_e: '🌍' };
 var CATEGORY_LABELS = { cinema: 'Cinéma', musique: 'Musique', culture_g: 'Culture G', culture_e: 'Culture E' };
 var RESPONSE_LABELS = { buzzer: 'Buzzer', qcm: 'QCM', direct: 'Réponse directe' };
+
+// ---- Modes de jeu (voir server/gamemodes.js) : formulaire partage entre l'epreuve et la surcharge par scenario ----
+var MODE_LABELS = {
+  classic: 'Classique', allfriends: 'Tous copains', timecounts: 'Le temps compte',
+  bestwins: 'Que le meilleur gagne', ranking: 'Classement', suddendeath: 'Mort subite'
+};
+var MODE_HELP = {
+  classic: 'Points saisis à la main par l\'animateur (comportement habituel).',
+  allfriends: 'Toutes les équipes qui répondent juste gagnent les points de la question.',
+  timecounts: 'Les points dépendent de la vitesse de réponse : tout le monde peut en gagner.',
+  bestwins: 'Seule la première équipe à répondre juste marque ; chaque mauvaise réponse fait perdre des points.',
+  ranking: 'Points selon l\'ordre des bonnes réponses : 1er, 2e, puis les autres.',
+  suddendeath: 'La première équipe qui prend la main la garde tant qu\'elle répond juste et dans les temps.'
+};
+var MODES_BY_TYPE = {
+  buzzer: ['classic', 'timecounts', 'bestwins', 'suddendeath'],
+  qcm: ['classic', 'allfriends', 'timecounts', 'bestwins', 'ranking'],
+  direct: ['classic', 'allfriends', 'timecounts', 'bestwins', 'ranking']
+};
+function modeNum(path, label, hint){
+  return '<div><label class="atLbl">' + label + (hint ? ' <small>' + hint + '</small>' : '') + '<input type="number" class="form-control form-control-sm" data-m="' + path + '"></label></div>';
+}
+function modeFormHtml(){
+  var options = Object.keys(MODE_LABELS).map(function(k){ return '<option value="' + k + '">' + MODE_LABELS[k] + '</option>'; }).join('');
+  return '<div class="atModeForm">' +
+    '<label class="atLbl">Mode de jeu<select class="form-select form-select-sm" data-m="mode">' + options + '</select></label>' +
+    '<div class="atHelp" data-m-help></div>' +
+    '<div class="atTwo" data-m-for="timecounts">' + modeNum('timeFloorPct', 'Points restants au bout du temps', '(%)') + modeNum('timeWindow', 'Durée de référence', '(s, si pas de temps limité)') + '</div>' +
+    '<div data-m-for="bestwins">' + modeNum('penalty', 'Points perdus par mauvaise réponse') + '</div>' +
+    '<div class="atTwo" data-m-for="ranking">' + modeNum('rank1', 'Points du 1er') + modeNum('rank2', 'Points du 2e') + modeNum('rankOthers', 'Points des suivants') + '</div>' +
+    '<div class="atLbl atModeOpts">Options cumulables</div>' +
+    '<label class="atCheck"><input type="checkbox" data-m="joker.enabled"> Joker <small>(points multipliés, avec annonce du thème)</small></label>' +
+    '<div class="atTwo atSub" data-m-sub="joker.enabled">' + modeNum('joker.multiplier', 'Multiplicateur') + modeNum('joker.count', 'Jokers par équipe') +
+      '<div><label class="atLbl">Valable pour<select class="form-select form-select-sm" data-m="joker.scope"><option value="scenario">Tout le scénario</option><option value="epreuve">Cette épreuve</option></select></label></div></div>' +
+    '<label class="atCheck"><input type="checkbox" data-m="bet.enabled"> Pari <small>(mise libre, minimum 1 point, doublée si juste, perdue sinon)</small></label>' +
+    '<div class="atSub" data-m-sub="decision">' + modeNum('decisionSeconds', 'Temps pour décider du joker / pari', '(s, 0 = l\'animateur révèle à la main)') +
+      '<div class="atHelp">⚠ Joker et pari demandent une <b>annonce du thème</b> sur chaque question (champ « Annonce » de l\'éditeur).</div></div>' +
+    '<label class="atCheck"><input type="checkbox" data-m="elimination.enabled"> Éliminatoire <small>(une faute coûte une vie)</small></label>' +
+    '<div class="atTwo atSub" data-m-sub="elimination.enabled">' + modeNum('elimination.lives', 'Vies par équipe') + modeNum('elimination.bonus', 'Bonus de la dernière équipe') + '</div>' +
+    '<label class="atCheck"><input type="checkbox" data-m="chain.enabled"> Chaîne de bonnes réponses <small>(x1, x2, x3…)</small></label>' +
+    '<div class="atSub" data-m-sub="chain.enabled">' + modeNum('chain.cap', 'Multiplicateur maximum') + '</div>' +
+    '<label class="atCheck"><input type="checkbox" data-m="catchup.enabled"> Rattrapage <small>(bonus pour les équipes en retard)</small></label>' +
+    '<div class="atTwo atSub" data-m-sub="catchup.enabled">' + modeNum('catchup.maxBonusPct', 'Bonus maximum', '(%)') +
+      '<div><label class="atCheck atTop"><input type="checkbox" data-m="catchup.onlyLast"> Seulement la dernière équipe</label></div></div>' +
+    '</div>';
+}
+function mGet(obj, path){ return path.split('.').reduce(function(o, k){ return o ? o[k] : undefined; }, obj); }
+function mSet(obj, path, v){
+  var keys = path.split('.'), last = keys.pop(), o = obj;
+  keys.forEach(function(k){ o[k] = o[k] || {}; o = o[k]; });
+  o[last] = v;
+}
+function modeRefresh($root, responseType){
+  var allowed = MODES_BY_TYPE[responseType] || Object.keys(MODE_LABELS);
+  var $mode = $root.find('[data-m="mode"]');
+  $mode.find('option').each(function(){ $(this).prop('disabled', allowed.indexOf(this.value) === -1); });
+  if(allowed.indexOf($mode.val()) === -1) $mode.val('classic');
+  var mode = $mode.val();
+  $root.find('[data-m-for]').each(function(){ $(this).prop('hidden', $(this).attr('data-m-for') !== mode); });
+  $root.find('[data-m-help]').text(MODE_HELP[mode] || '');
+  $root.find('[data-m-sub]').each(function(){
+    var key = $(this).attr('data-m-sub');
+    var on = key === 'decision'
+      ? ($root.find('[data-m="joker.enabled"]').is(':checked') || $root.find('[data-m="bet.enabled"]').is(':checked'))
+      : $root.find('[data-m="' + key + '"]').is(':checked');
+    $(this).prop('hidden', !on);
+  });
+}
+function modeFill($root, settings, responseType){
+  settings = settings || {};
+  $root.find('[data-m]').each(function(){
+    var v = mGet(settings, $(this).attr('data-m'));
+    if(this.type === 'checkbox') this.checked = !!v; else $(this).val(v === undefined ? '' : v);
+  });
+  modeRefresh($root, responseType);
+}
+function modeRead($root){
+  var out = {};
+  $root.find('[data-m]').each(function(){
+    var v = this.type === 'checkbox' ? this.checked : (this.type === 'number' ? parseFloat(this.value) : this.value);
+    mSet(out, $(this).attr('data-m'), v);
+  });
+  return out;
+}
+function modePaths($root){ return $root.find('[data-m]').map(function(){ return $(this).attr('data-m'); }).get(); }
+function modeIsActive(settings){
+  return !!(settings && (settings.mode !== 'classic' || (settings.joker && settings.joker.enabled) || (settings.bet && settings.bet.enabled) ||
+    (settings.elimination && settings.elimination.enabled) || (settings.chain && settings.chain.enabled) || (settings.catchup && settings.catchup.enabled)));
+}
+function modeNeedsAnnounce(settings){ return !!(settings && ((settings.joker && settings.joker.enabled) || (settings.bet && settings.bet.enabled))); }
+// Etiquette courte : "Tous copains + joker + pari".
+function modeSummary(settings){
+  if(!modeIsActive(settings)) return '';
+  var parts = [];
+  if(settings.mode !== 'classic') parts.push(MODE_LABELS[settings.mode]);
+  if(settings.joker && settings.joker.enabled) parts.push('joker');
+  if(settings.bet && settings.bet.enabled) parts.push('pari');
+  if(settings.elimination && settings.elimination.enabled) parts.push('éliminatoire');
+  if(settings.chain && settings.chain.enabled) parts.push('chaîne');
+  if(settings.catchup && settings.catchup.enabled) parts.push('rattrapage');
+  return parts.join(' + ');
+}
+// Reglages effectifs d'une etape de scenario : ceux de l'epreuve, surcharges champ par champ.
+function effectiveModeSettings(step, e){
+  var base = JSON.parse(JSON.stringify(e.mode_settings || {}));
+  var over = step && step.mode_override;
+  if(over) Object.keys(over).forEach(function(k){
+    if(over[k] && typeof over[k] === 'object') base[k] = $.extend({}, base[k], over[k]); else base[k] = over[k];
+  });
+  return base;
+}
+// Surcharge = uniquement les champs du formulaire qui different des reglages de l'epreuve (null si aucun).
+function diffModeOverride($panel, baseSettings){
+  var full = modeRead($panel), out = {};
+  modePaths($panel).forEach(function(path){
+    var a = mGet(full, path), b = mGet(baseSettings, path);
+    if(typeof a === 'number' && isNaN(a)) return;
+    if(a !== b) mSet(out, path, a);
+  });
+  return Object.keys(out).length ? out : null;
+}
+$(function(){ $('#epreuveModeBlock').html(modeFormHtml()); });
 // Icone visuelle associee a la categorie d'une epreuve, reutilisee dans l'atelier
 // et dans le menu de choix des epreuves.
 function normCategory(category){
@@ -2167,6 +2383,8 @@ function qHasAnswer(e, q){
   if(e.response_type === 'qcm' && q.qcm_correct_index != null && q.qcm_options && q.qcm_options[q.qcm_correct_index]) return true;
   return !!(q.host_note || '').trim();
 }
+// Joker / pari : chaque question doit annoncer son theme (sinon les equipes ne peuvent pas decider).
+function missingTeasers(e){ return e.questions.filter(function(q){ return !(q.teaser || '').trim(); }).length; }
 function missingAnswers(e){ return e.questions.filter(function(q){ return !qHasAnswer(e, q); }).length; }
 function questionLabel(q, i){
   return q.text ? q.text
@@ -2192,7 +2410,7 @@ function renderEpreuvesList(){
     var miss = missingAnswers(e);
     return '<li tabindex="0" data-id="' + e.id + '"' + (e.id === currentEpreuveId ? ' aria-current="true"' : '') + '>' +
       '<span class="atDot c-' + normCategory(e.category) + '"></span>' +
-      '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + '</div></div>' +
+      '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + (modeIsActive(e.mode_settings) ? ' · 🎮 ' + escapeHtml(modeSummary(e.mode_settings)) : '') + '</div></div>' +
       '<span class="atCnt">' + (miss ? '<span class="atTag atWarn" title="' + plural(miss, 'réponse manquante', 'réponses manquantes') + '">⚠ ' + miss + '</span> ' : '') + e.questions.length + ' q.</span></li>';
   }).join(''));
 }
@@ -2231,6 +2449,7 @@ function fillEpreuveSettings(e){
   $('#epreuveDefaultPointsInput').val(e.default_points);
   $('#epreuveTimerSecondsInput').val(e.timer_enabled ? e.timer_seconds : 0);
   $('#epreuveHostNoteInput').val(e.host_note || '');
+  modeFill($('#epreuveModeBlock'), e.mode_settings, e.response_type);
 }
 function renderEpreuveHeader(){
   var e = curEpreuve(); if(!e) return;
@@ -2241,6 +2460,8 @@ function renderEpreuveHeader(){
     '<span class="atTag at-' + e.response_type + '">' + RESPONSE_LABELS[e.response_type] + '</span>' +
     '<span class="atTag">' + e.default_points + ' pts</span>' +
     '<span class="atTag">' + (e.timer_enabled ? e.timer_seconds + ' s' : 'sans limite') + '</span>' +
+    (modeIsActive(e.mode_settings) ? '<span class="atTag atMode">🎮 ' + escapeHtml(modeSummary(e.mode_settings)) + '</span>' : '') +
+    (modeNeedsAnnounce(e.mode_settings) && missingTeasers(e) ? '<span class="atTag atWarn">' + plural(missingTeasers(e), 'annonce manquante', 'annonces manquantes') + '</span>' : '') +
     (miss ? '<span class="atTag atWarn">' + plural(miss, 'réponse manquante', 'réponses manquantes') + '</span>' : ''));
 }
 $('#atToggleSettings').on('click', function(){
@@ -2251,7 +2472,7 @@ $('#atToggleSettings').on('click', function(){
 
 function epreuvePayload(e){
   return { name: e.name, response_type: e.response_type, category: normCategory(e.category), default_points: e.default_points,
-    timer_enabled: !!e.timer_enabled, timer_seconds: e.timer_seconds || 30, host_note: e.host_note || '' };
+    timer_enabled: !!e.timer_enabled, timer_seconds: e.timer_seconds || 30, host_note: e.host_note || '', mode_settings: e.mode_settings };
 }
 function onEpreuveSettingsInput(){
   var e = curEpreuve(); if(!e) return;
@@ -2264,6 +2485,8 @@ function onEpreuveSettingsInput(){
   e.timer_enabled = seconds > 0 ? 1 : 0;
   if(seconds > 0) e.timer_seconds = seconds;
   e.host_note = $('#epreuveHostNoteInput').val().trim();
+  modeRefresh($('#epreuveModeBlock'), e.response_type);
+  e.mode_settings = modeRead($('#epreuveModeBlock'));
   renderEpreuveHeader();
   renderEpreuvesList();
   if(typeChanged){ renderQuestionsList(); renderQuestionEditor(); }
@@ -2329,7 +2552,8 @@ function renderQuestionsList(){
     var answerLine = hasAnswer
       ? 'Réponse : ' + escapeHtml((q.host_note || '').trim() || (q.qcm_options || [])[q.qcm_correct_index] || '')
       : 'Réponse manquante';
-    var tags = (q.media_url ? '<span class="atTag">♪ lien</span>' : '') +
+    var tags = (modeNeedsAnnounce(e.mode_settings) && !(q.teaser || '').trim() ? '<span class="atTag atWarn" title="Joker / pari : cette question n\'a pas d\'annonce">⚠ annonce</span>' : '') +
+      (q.media_url ? '<span class="atTag">♪ lien</span>' : '') +
       (q.audio_path ? '<span class="atTag">audio</span>' : '') +
       (q.video_path ? '<span class="atTag">vidéo</span>' : '') +
       (q.images.length ? '<span class="atTag">' + plural(q.images.length, 'image') + '</span>' : '');
@@ -2448,7 +2672,7 @@ function addQuestionsFromImages(files){
 function questionPayload(e, q){
   var payload = {
     text: q.text || '', images: q.images || [], audio_path: q.audio_path || null, video_path: q.video_path || null,
-    media_url: q.media_url || '', media_start: q.media_start || '', host_note: q.host_note || '', hint: q.hint || ''
+    media_url: q.media_url || '', media_start: q.media_start || '', host_note: q.host_note || '', hint: q.hint || '', teaser: q.teaser || ''
   };
   if(e.response_type === 'qcm'){
     var opts = q.qcm_options || [];
@@ -2495,6 +2719,8 @@ function renderQuestionEditor(){
   $('#questionMediaUrlInput').val(q.media_url || '');
   $('#questionMediaStartInput').val(q.media_start || '');
   $('#questionHintInput').val(q.hint || '');
+  $('#questionTeaserInput').val(q.teaser || '');
+  $('#questionTeaserBlock').toggleClass('atNeeded', modeNeedsAnnounce(e.mode_settings));
   var isQcm = e.response_type === 'qcm';
   $('#qcmOptionsBlock').prop('hidden', !isQcm);
   if(isQcm){
@@ -2537,6 +2763,10 @@ $('#questionTextInput').on('input', function(){ var q = curQuestion(); if(!q) re
 $('#questionHostNoteInput').on('input', function(){
   var q = curQuestion(); if(!q) return; q.host_note = $(this).val();
   saveQuestionLater(); renderPreview(); renderQuestionsList(); renderEpreuveHeader(); renderEpreuvesList();
+});
+$('#questionTeaserInput').on('input', function(){
+  var q = curQuestion(); if(!q) return; q.teaser = $(this).val();
+  saveQuestionLater(); renderQuestionsList(); renderEpreuveHeader();
 });
 $('#questionHintInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.hint = $(this).val(); saveQuestionLater(); });
 $('#questionMediaUrlInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_url = $(this).val().trim(); saveQuestionLater(); renderPreview(); });
@@ -2790,7 +3020,7 @@ function selectScenario(id){
   $('#scenarioShowMenuOnDisplayInput').prop('checked', scenario.show_menu_on_display !== 0);
   fillScenarioVoteForm(scenario.vote_settings);
   chosenEpreuvesForScenario = scenario.epreuves.map(function(se){
-    return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override };
+    return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override, mode_override: se.mode_override || null };
   });
   renderScenarioView();
 }
@@ -2827,7 +3057,7 @@ $('#atScLib').on('click keydown', 'li[data-id]', function(ev){
   if(ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
   ev.preventDefault();
   if(!currentScenarioId){ showToast('Créez ou choisissez d\'abord un scénario.', 'error'); return; }
-  chosenEpreuvesForScenario.push({ epreuve_id: parseInt($(this).attr('data-id'), 10), response_type_override: null, default_points_override: null });
+  chosenEpreuvesForScenario.push({ epreuve_id: parseInt($(this).attr('data-id'), 10), response_type_override: null, default_points_override: null, mode_override: null });
   onScenarioChanged();
 });
 
@@ -2839,6 +3069,7 @@ function renderScenarioSteps(){
     var e = epreuveById(step.epreuve_id);
     if(!e) return '';
     var miss = missingAnswers(e);
+    var eff = effectiveModeSettings(step, e);
     var link = '';
     if(i < chosenEpreuvesForScenario.length - 1){
       link = '<li class="atVoteLink' + (vote.auto ? '' : ' atOff') + '" aria-hidden="true">' +
@@ -2848,12 +3079,38 @@ function renderScenarioSteps(){
       '<span class="atStepNo">' + (i + 1) + '</span><span class="atGrip" title="Glisser pour réordonner">⋮⋮</span>' +
       '<div class="atGrow"><div class="atStepName">' + categoryIcon(e.category) + ' ' + escapeHtml(e.name) + '</div>' +
       '<div class="atStepMeta">' + RESPONSE_LABELS[step.response_type_override || e.response_type] + ' · ' + plural(e.questions.length, 'question') + ' · ~' + Math.max(1, Math.round(estimateMinutes(e))) + ' min' +
-      (miss ? ' · <span class="atWarnText">' + plural(miss, 'sans réponse', 'sans réponse') + '</span>' : '') + '</div></div>' +
+      (miss ? ' · <span class="atWarnText">' + plural(miss, 'sans réponse', 'sans réponse') + '</span>' : '') +
+      (modeIsActive(eff) ? '<br><span class="atStepMode' + (step.mode_override ? ' atOver' : '') + '">🎮 ' + escapeHtml(modeSummary(eff)) + (step.mode_override ? ' (modifié pour ce scénario)' : '') + '</span>' : '') + '</div></div>' +
       '<label class="atStepPts">pts <input type="number" min="1" class="form-control form-control-sm" value="' + stepPoints(step, e) + '" data-pts aria-label="Points par question"></label>' +
-      '<span class="atActs"><button type="button" data-up aria-label="Monter">↑</button><button type="button" data-down aria-label="Descendre">↓</button><button type="button" data-rm aria-label="Retirer du scénario">✕</button></span></li>' + link;
+      '<span class="atActs"><button type="button" data-modes aria-label="Mode de jeu" title="Mode de jeu pour ce scénario" aria-expanded="' + (step._modesOpen ? 'true' : 'false') + '">🎮</button><button type="button" data-up aria-label="Monter">↑</button><button type="button" data-down aria-label="Descendre">↓</button><button type="button" data-rm aria-label="Retirer du scénario">✕</button></span></li>' +
+      (step._modesOpen ? '<li class="atStepModes" data-index="' + i + '"><div class="atHelp">Réglages de « ' + escapeHtml(e.name) + ' » <b>pour ce scénario uniquement</b> (l\'épreuve elle-même n\'est pas modifiée).</div>' + modeFormHtml() +
+        '<button type="button" class="atBtn atSm" data-modes-reset' + (step.mode_override ? '' : ' disabled') + '>Revenir aux réglages de l\'épreuve</button></li>' : '') + link;
   }).join('');
   $list.html(html);
+  // Formulaires de mode ouverts : remplis avec les reglages effectifs de l'etape.
+  $list.find('.atStepModes').each(function(){
+    var step = chosenEpreuvesForScenario[parseInt($(this).attr('data-index'), 10)], e = step && epreuveById(step.epreuve_id);
+    if(e) modeFill($(this), effectiveModeSettings(step, e), step.response_type_override || e.response_type);
+  });
 }
+$('#atScOrder').on('click', '[data-modes]', function(){
+  var step = chosenEpreuvesForScenario[stepIndex(this)]; if(!step) return;
+  step._modesOpen = !step._modesOpen;
+  renderScenarioSteps();
+});
+$('#atScOrder').on('change', '.atStepModes [data-m]', function(){
+  var $panel = $(this).closest('.atStepModes');
+  var step = chosenEpreuvesForScenario[parseInt($panel.attr('data-index'), 10)], e = step && epreuveById(step.epreuve_id);
+  if(!e) return;
+  modeRefresh($panel, step.response_type_override || e.response_type);
+  step.mode_override = diffModeOverride($panel, e.mode_settings);
+  onScenarioChanged();
+});
+$('#atScOrder').on('click', '[data-modes-reset]', function(){
+  var step = chosenEpreuvesForScenario[parseInt($(this).closest('.atStepModes').attr('data-index'), 10)]; if(!step) return;
+  step.mode_override = null;
+  onScenarioChanged();
+});
 function stepIndex(el){ return parseInt($(el).closest('.atStep').attr('data-index'), 10); }
 $('#atScOrder').on('click', '[data-up]', function(){
   var i = stepIndex(this); if(i <= 0) return;
@@ -2912,6 +3169,8 @@ function renderScenarioSummary(){
   var checks = [];
   if(!steps.length) checks.push(['w', '!', 'Le scénario est vide']);
   checks.push(missing ? ['w', '!', plural(missing, 'question sans réponse', 'questions sans réponse') + ' pour l\'animateur'] : ['g', '✓', 'Toutes les réponses sont renseignées']);
+  var announceMissing = steps.reduce(function(sum, x){ return sum + (modeNeedsAnnounce(effectiveModeSettings(x.step, x.e)) ? missingTeasers(x.e) : 0); }, 0);
+  if(announceMissing) checks.push(['w', '!', plural(announceMissing, 'question sans annonce', 'questions sans annonce') + ' (obligatoire avec joker / pari)']);
   checks.push(new Set(ids).size !== ids.length ? ['w', '!', 'Une épreuve apparaît plusieurs fois'] : ['g', '✓', 'Pas de doublon']);
   checks.push(steps.some(function(x){ return x.e.questions.length === 0; }) ? ['w', '!', 'Une épreuve n\'a aucune question']
     : (steps.some(function(x){ return x.e.questions.length < 3; }) ? ['w', '!', 'Une épreuve a moins de 3 questions'] : ['g', '✓', 'Chaque épreuve a au moins 3 questions']));
@@ -2926,7 +3185,7 @@ function scenarioPayload(){
     show_menu_on_display: $('#scenarioShowMenuOnDisplayInput').is(':checked'),
     vote_settings: readScenarioVoteForm(),
     epreuves: chosenEpreuvesForScenario.map(function(s){
-      return { epreuve_id: s.epreuve_id, response_type_override: s.response_type_override, default_points_override: s.default_points_override };
+      return { epreuve_id: s.epreuve_id, response_type_override: s.response_type_override, default_points_override: s.default_points_override, mode_override: s.mode_override || null };
     }) };
 }
 function onScenarioChanged(){

@@ -1838,3 +1838,39 @@ body.mode-control .teamPhoneBtn[hidden],body.mode-control .phoneBtn[hidden]{disp
 /* La confirmation (suppression...) doit rester au-dessus de l'atelier plein ecran. */
 #confirmActionModal{ z-index: 1065; }
 #atelierModal .atSide .atTwo{ grid-template-columns:minmax(0,1fr) 110px; }
+
+/* ===== MODES DE JEU : Atelier (reglages de l'epreuve, surcharge par scenario, annonce) ===== */
+#atelierModal .atModeBlock{ margin-top:6px; padding-top:2px; border-top:1px solid var(--line); }
+#atelierModal .atModeForm .atLbl select{ margin-top:4px; font-weight:400; }
+#atelierModal .atModeForm .atLbl input{ margin-top:4px; font-weight:400; }
+#atelierModal .atModeForm .atModeOpts{ margin-top:14px; }
+#atelierModal .atModeForm .atCheck{ margin-top:8px; }
+#atelierModal .atModeForm .atCheck small{ color:var(--muted); }
+#atelierModal .atModeForm .atCheck.atTop{ margin-top:30px; }
+#atelierModal .atModeForm .atSub{ margin:2px 0 6px 22px; padding-left:12px; border-left:2px solid var(--line); }
+#atelierModal .atModeForm [hidden]{ display:none !important; }
+#atelierModal .atTag.atMode{ background:var(--teal-soft); color:var(--good); border-color:transparent; }
+#atelierModal .atTeaser.atNeeded input{ border-color:var(--gold); }
+#atelierModal .atStepModes{ list-style:none; margin:0 0 6px 17px; padding:10px 14px 12px; border-left:2px solid var(--teal); background:var(--surface-2); border-radius:0 10px 10px 0; }
+#atelierModal .atStepModes .atBtn{ margin-top:10px; }
+#atelierModal .atStepMode{ font-size:12px; color:var(--good); font-weight:600; }
+#atelierModal .atStepMode.atOver{ color:var(--gold); }
+
+/* ===== MODES DE JEU : panneau d'etat (gestionnaire + display) ===== */
+.modePanel{ margin:10px 0; padding:10px 12px; border:1px solid rgba(127,127,127,.35); border-radius:12px; background:rgba(127,127,127,.10); }
+.modePanel[hidden], .modePanel [hidden]{ display:none !important; }
+.modePanel .modeHead{ display:flex; justify-content:space-between; gap:10px; font-weight:700; font-size:14px; }
+.modePanel .modeCountdown{ font-variant-numeric:tabular-nums; }
+.modePanel .modeTeaser{ font-size:20px; font-weight:700; margin:8px 0 4px; }
+.modePanel .modeHelp{ font-size:12px; opacity:.75; margin-bottom:8px; }
+.modePanel .modeChips{ display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.modePanel .modeChip{ display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:13px; border:1px solid rgba(127,127,127,.4); background:rgba(127,127,127,.12); }
+.modePanel .modeChip.isOut{ opacity:.5; text-decoration:line-through; }
+.modePanel .modeChip.isWinner{ background:rgba(255,147,79,.25); border-color:#FF934F; font-weight:700; }
+.modePanel .modeLife{ border:1px solid currentColor; background:transparent; color:inherit; border-radius:8px; font-size:11px; padding:0 6px; cursor:pointer; }
+.modePanel .modeActions{ display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; }
+body.mode-display .modeControl{ display:none !important; }
+body.mode-display .modePanel .modeTeaser{ font-size:34px; }
+body.mode-display .modePanel .modeHead, body.mode-display .modePanel .modeChip{ font-size:18px; }
+.questionText.questionAnnounce{ font-size:2.4em; text-align:center; opacity:.95; }
+body.mode-display .modePanel .modeTeaser, body.mode-display .modePanel .modeHelp{ display:none; }

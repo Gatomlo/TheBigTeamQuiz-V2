@@ -54,6 +54,22 @@
         <p id="voteStatus" class="muted"></p>
       </div>
 
+      <p id="modeStatus" class="modeStatus" hidden></p>
+
+      <div id="announceBlock" class="announceBlock" hidden>
+        <p class="announceLabel">📣 Prochaine question</p>
+        <p id="announceTeaser" class="questionPrompt"></p>
+        <p id="announceTimer" class="voteTimer"></p>
+        <button id="jokerButton" type="button" class="choiceButton jokerButton" hidden>🃏 Jouer mon joker</button>
+        <div id="betRow" class="betRow" hidden>
+          <label for="betInput">🎲 Ma mise (points)</label>
+          <input type="number" id="betInput" class="teamNameField" min="0" inputmode="numeric" placeholder="0 = pas de pari">
+          <p id="betHint" class="muted"></p>
+        </div>
+        <button id="confirmDecisionButton" type="button" class="choiceButton confirmButton">Valider mon choix</button>
+        <p id="decisionStatus" class="muted"></p>
+      </div>
+
       <div id="buzzerAnswerBlock">
         <button id="buzzButton" class="buzzButton waiting" disabled>BUZZ</button>
         <p id="buzzStatus" class="muted"></p>

@@ -379,7 +379,17 @@ function render() {
   }
 
   const game = latestState.game;
+  const modeInfo = (game && game.current && game.epreuveStarted) ? game.current.mode : null;
+  renderModeStatus(modeInfo);
+  if (renderAnnounceBlock(game, modeInfo)) {
+    // Annonce du theme : la question n'est pas encore revelee, seules les decisions sont possibles.
+    buzzerAnswerBlock.hidden = true;
+    qcmAnswerBlock.hidden = true;
+    directAnswerBlock.hidden = true;
+    return;
+  }
   const responseType = (game && game.current) ? game.current.responseType : 'buzzer';
+  const myMode = modeInfo && modeInfo.teams ? modeInfo.teams[myTeam] : null;
   buzzerAnswerBlock.hidden = responseType !== 'buzzer';
   qcmAnswerBlock.hidden = responseType !== 'qcm';
   directAnswerBlock.hidden = responseType !== 'direct';
@@ -401,7 +411,11 @@ function render() {
   const cap = config.buzzMode === 'podium3' ? 3 : 1;
   const podiumFull = round.buzzes.length >= cap;
 
-  if (pendingBuzzTeam === myTeam) {
+  if (myMode && myMode.eliminated) {
+    setButtonState('excluded', "Votre équipe est éliminée de cette épreuve. Vous suivez la suite en spectateur !");
+  } else if (modeInfo && modeInfo.settings.mode === 'suddendeath' && modeInfo.holder && modeInfo.holder !== myTeam && round.open) {
+    setButtonState('waiting', "L'équipe " + modeInfo.holder + " a la main sur cette question.");
+  } else if (pendingBuzzTeam === myTeam) {
     // Buzz retenu localement, pas encore parti (voir buzzButton "click" et
     // socket "connect" plus bas) : le serveur ne sait encore rien de ce buzz,
     // donc rien dans round ne le refleterait - etat dedie plutot que de
@@ -518,7 +532,7 @@ function renderQcmBlock(game){
   }
 
   Array.from(qcmOptionsList.children).forEach((btn, index) => {
-    btn.disabled = !!myAnswer;
+    btn.disabled = !!myAnswer || !!eliminatedNow(game);
     btn.classList.toggle('selected', !!myAnswer && myAnswer.value === index && !myValidation);
     btn.classList.toggle('correctAnswer', !!myAnswer && myAnswer.value === index && !!myValidation && myValidation.status === 'correct');
     btn.classList.toggle('wrongAnswer', !!myAnswer && myAnswer.value === index && !!myValidation && myValidation.status === 'wrong');
@@ -529,10 +543,11 @@ function renderQcmBlock(game){
   } else if (!myValidation) {
     qcmStatus.textContent = 'Réponse envoyée, en attente de validation...';
   } else if (myValidation.status === 'correct') {
-    qcmStatus.textContent = 'Bonne réponse ! +' + myValidation.points + ' points';
+    qcmStatus.textContent = 'Bonne réponse ! ' + (myValidation.points > 0 ? '+' + myValidation.points + ' points' : "Mais trop tard pour marquer...");
   } else {
-    qcmStatus.textContent = 'Mauvaise réponse.';
+    qcmStatus.textContent = 'Mauvaise réponse.' + (myValidation.points < 0 ? ' ' + myValidation.points + ' points' : '');
   }
+  if (eliminatedNow(game) && !myAnswer) qcmStatus.textContent = 'Votre équipe est éliminée de cette épreuve.';
 }
 
 function renderDirectBlock(game){
@@ -548,17 +563,17 @@ function renderDirectBlock(game){
     lastRenderedQuestionKey = questionKey;
   }
 
-  directAnswerInput.disabled = !!myAnswer;
-  submitDirectAnswerButton.disabled = !!myAnswer;
+  directAnswerInput.disabled = !!myAnswer || !!eliminatedNow(game);
+  submitDirectAnswerButton.disabled = !!myAnswer || !!eliminatedNow(game);
 
   if (!myAnswer) {
     directStatus.textContent = '';
   } else if (!myValidation) {
     directStatus.textContent = 'Réponse envoyée : "' + myAnswer.value + '", en attente de validation...';
   } else if (myValidation.status === 'correct') {
-    directStatus.textContent = 'Bonne réponse ! +' + myValidation.points + ' points';
+    directStatus.textContent = 'Bonne réponse ! ' + (myValidation.points > 0 ? '+' + myValidation.points + ' points' : 'Mais trop tard pour marquer...');
   } else {
-    directStatus.textContent = 'Mauvaise réponse. Vous aviez répondu : "' + myAnswer.value + '"';
+    directStatus.textContent = 'Mauvaise réponse. Vous aviez répondu : "' + myAnswer.value + '"' + (myValidation.points < 0 ? ' (' + myValidation.points + ' points)' : '');
   }
 }
 
@@ -567,6 +582,86 @@ submitDirectAnswerButton.addEventListener('click', () => {
   const value = directAnswerInput.value.trim();
   if (!value) return;
   socket.emit('submit-answer', { team: myTeam, value });
+});
+
+// ---- Modes de jeu ----
+function eliminatedNow(game) {
+  const m = game && game.current && game.epreuveStarted ? game.current.mode : null;
+  return !!(m && m.teams && m.teams[myTeam] && m.teams[myTeam].eliminated);
+}
+const modeStatusEl = document.getElementById('modeStatus');
+const announceBlock = document.getElementById('announceBlock');
+const announceTeaser = document.getElementById('announceTeaser');
+const announceTimer = document.getElementById('announceTimer');
+const jokerButton = document.getElementById('jokerButton');
+const betRow = document.getElementById('betRow');
+const betInput = document.getElementById('betInput');
+const betHint = document.getElementById('betHint');
+const confirmDecisionButton = document.getElementById('confirmDecisionButton');
+const decisionStatus = document.getElementById('decisionStatus');
+let decisionKey = null;       // question pour laquelle le choix local est valable
+let decisionJokerOn = false;
+let decisionSent = false;
+
+// Ligne d'etat de mon equipe : vies, serie, joker restant, bonus de rattrapage, main.
+function renderModeStatus(mode) {
+  const t = mode && mode.teams ? mode.teams[myTeam] : null;
+  if (!mode || !mode.auto || !t) { modeStatusEl.hidden = true; return; }
+  const s = mode.settings, bits = [];
+  if (t.eliminated) bits.push('💀 Équipe éliminée');
+  else if (t.lives !== null && t.lives !== undefined) bits.push('❤'.repeat(Math.min(t.lives, 5)) + ' ' + t.lives + (t.lives > 1 ? ' vies' : ' vie'));
+  if (s.joker.enabled) bits.push('🃏 ' + t.jokersLeft + (t.jokersLeft > 1 ? ' jokers' : ' joker'));
+  if (s.chain.enabled && t.streak > 0) bits.push('🔥 série de ' + t.streak + ' (prochaine bonne réponse x' + Math.min(t.streak + 1, s.chain.cap) + ')');
+  if (t.catchup > 1) bits.push('⬆ bonus de rattrapage x' + String(t.catchup).replace('.', ','));
+  if (mode.holder === myTeam) bits.push('✋ Vous avez la main !');
+  modeStatusEl.textContent = bits.join(' · ');
+  modeStatusEl.hidden = !bits.length;
+}
+
+// Phase d'annonce (joker / pari) : renvoie true tant que la question n'est pas revelee.
+function renderAnnounceBlock(game, mode) {
+  const announcing = !!(mode && mode.phase === 'announce');
+  announceBlock.hidden = !announcing;
+  if (!announcing) { decisionKey = null; return false; }
+  const key = game.current.epreuveIndex + '-' + game.current.questionIndex;
+  const s = mode.settings, t = (mode.teams && mode.teams[myTeam]) || {};
+  const score = (latestState.teamScores && latestState.teamScores[myTeam]) || 0;
+  if (decisionKey !== key) { // nouvelle question : on repart d'un choix vierge
+    decisionKey = key; decisionJokerOn = false; decisionSent = false; betInput.value = '';
+  }
+  announceTeaser.textContent = mode.teaser || 'Thème mystère';
+  announceTimer.textContent = mode.decisionEndsAt ? Math.max(0, Math.ceil((mode.decisionEndsAt - Date.now()) / 1000)) + ' s' : '';
+  const alreadyDecided = decisionSent || (mode.decidedTeams || []).includes(myTeam);
+  const out = !!t.eliminated;
+  jokerButton.hidden = !s.joker.enabled || out;
+  jokerButton.disabled = !t.jokersLeft;
+  jokerButton.classList.toggle('isOn', decisionJokerOn);
+  jokerButton.textContent = t.jokersLeft
+    ? (decisionJokerOn ? '🃏 Joker activé (x' + s.joker.multiplier + ') — toucher pour annuler' : '🃏 Jouer mon joker (x' + s.joker.multiplier + ' les points)')
+    : '🃏 Plus de joker disponible';
+  betRow.hidden = !s.bet.enabled || out;
+  betHint.textContent = score > 0
+    ? 'Mise libre de 1 à ' + score + ' points : doublée si vous avez juste, perdue sinon. 0 = pas de pari.'
+    : "Vous n'avez pas encore de points : mise gratuite de 1 point possible.";
+  confirmDecisionButton.hidden = out;
+  if (out) decisionStatus.textContent = 'Votre équipe est éliminée : vous suivez la suite en spectateur.';
+  else if (alreadyDecided) decisionStatus.textContent = 'Choix enregistré ✓ (modifiable jusqu\'à la révélation de la question)';
+  else decisionStatus.textContent = 'Décidez, puis validez. Sans validation, vous jouez normalement.';
+  return true;
+}
+jokerButton.addEventListener('click', () => { decisionJokerOn = !decisionJokerOn; decisionSent = false; render(); });
+betInput.addEventListener('input', () => { decisionSent = false; });
+confirmDecisionButton.addEventListener('click', () => {
+  socket.emit('set-decision', { team: myTeam, joker: decisionJokerOn, bet: parseInt(betInput.value, 10) || 0 }, (res) => {
+    if (res && res.ok) {
+      decisionSent = true;
+      decisionJokerOn = res.decision.joker;
+      betInput.value = res.decision.bet ? String(res.decision.bet) : '';
+      decisionStatus.textContent = 'Choix enregistré ✓ ' + (res.decision.joker ? '🃏 ' : '') + (res.decision.bet ? '🎲 mise ' + res.decision.bet : '');
+    } else {
+      decisionStatus.textContent = (res && res.error) || "Choix refusé.";
+    }
+  });
 });
 
 function setButtonState(state, statusText) {

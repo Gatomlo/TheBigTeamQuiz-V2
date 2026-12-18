@@ -109,6 +109,26 @@ script n'a pas besoin d'etre relance ; il est conserve pour reference/tracabilit
   `show-scoreboard`/`hide-scoreboard`, `register-role` — tous diffuses via
   l'evenement `state`.
 
+## Modes de jeu des epreuves
+
+Chaque epreuve a un **mode de score** (un seul) et des **modificateurs** (cumulables), stockes en JSON dans
+`epreuves.mode_settings` ; un scenario peut les surcharger champ par champ (`scenario_epreuves.mode_override`,
+JSON partiel). Le calcul des points est dans `gamemodes.js` (pur, teste dans `test/gamemodes.test.js`) ; le
+branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de bout en bout).
+
+- Modes : `classic` (points saisis a la main, comportement historique), `allfriends`, `timecounts`, `bestwins`,
+  `ranking`, `suddendeath` (buzzer). Modes proposes selon le type de reponse : `MODES_BY_TYPE`.
+- Modificateurs : `joker`, `bet` (pari), `elimination`, `chain`, `catchup` (rattrapage).
+- Des qu'un mode ou un modificateur est actif, le serveur calcule et attribue les points : QCM juges des la
+  reponse, buzzer via `resolve-correct` / `resolve-wrong` (accuse `{ auto, points }`), direct via `validate-answer`.
+  Un score ne descend jamais sous 0. `undo-auto` annule la derniere action automatique.
+- Joker / pari : phase d'**annonce** (`questions.teaser`, obligatoire) avant la question. Le display et les
+  telephones ne recoivent alors ni l'enonce ni les medias. Evenements : `set-decision` (telephone, public),
+  `reveal-question` (animateur ou minuteur `decisionSeconds`), `close-question`.
+- Eliminatoire : `adjust-life` ; mort subite : `release-hold`.
+- Les telephones et le display ne recoivent plus `host_note`, `hint` ni `qcm_correct_index` (etat filtre par role
+  dans `currentForClient`).
+
 ## Connexion centralisée (node-gateway) et sécurité de l'écran gestionnaire
 
 **Pont.** Monté derrière node-gateway, `GET /api/auth/gateway` répond `200` si la passerelle fournit `req.gateway` avec le droit `admin` sur cet outil (`204` sinon, et toujours `204` hors passerelle). `index.html` l'appelle au chargement de l'écran gestionnaire : un animateur connecté à la passerelle passe la porte sans mot de passe (sauf après une déconnexion volontaire de l'onglet). Fichier `server/gateway-bridge.js` = copie de `node-gateway/docs/gateway-bridge.js`. Test : `server/test/gateway-bridge.test.js` (`npm test` dans `server/`). `QUIZ_DATA_DIR` (facultatif) déplace `data/` pour les essais.

@@ -1,0 +1,256 @@
+'use strict';
+// Modes de jeu des epreuves, de bout en bout (API + Socket.IO) : points automatiques, joker/pari avec phase
+// d'annonce, eliminatoire, chaine, mort subite, surcharge par scenario, annulation.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiz-modes-'));
+process.env.QUIZ_DATA_DIR = dir;
+process.env.MANAGER_PASSWORD = 'test-password';
+const { io: ioc } = require('socket.io-client');
+const app = require('../server');
+
+let srv, base, ctl, phone, display;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function client(role) {
+  return new Promise((resolve, reject) => {
+    const s = ioc(base, { transports: ['websocket'], reconnection: false });
+    s.latest = null;
+    s.on('state', (st) => { s.latest = st; });
+    s.on('connect', () => { s.emit('register-role', role); resolve(s); });
+    s.on('connect_error', reject);
+  });
+}
+async function until(sock, pred, what) {
+  for (let i = 0; i < 100; i++) {
+    if (sock.latest && pred(sock.latest)) return sock.latest;
+    await sleep(20);
+  }
+  assert.fail('Etat attendu non atteint : ' + what);
+}
+const api = (method, url, body) => fetch(base + url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json());
+const ack = (sock, event, payload) => new Promise((resolve) => sock.emit(event, payload, resolve));
+
+test.before(async () => {
+  srv = http.createServer(app);
+  app.attachToServer(srv);
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${srv.address().port}`;
+  ctl = await client('control');
+  phone = await client('phone');
+  display = await client('display');
+});
+test.after(() => { [ctl, phone, display].forEach((s) => s && s.close()); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); setImmediate(() => process.exit(0)); });
+
+// Cree une epreuve + ses questions + un scenario, lance l'epreuve (equipes A/B/C) et renvoie ses ids.
+async function setup({ type = 'qcm', mode_settings, override, questions, scores = { A: 0, B: 0, C: 0 }, points = 10, timer = 0 }) {
+  const { id: epId } = await api('POST', '/api/epreuves', { name: 'Ep', response_type: type, default_points: points, timer_enabled: !!timer, timer_seconds: timer || 30, mode_settings });
+  for (const q of questions) {
+    await api('POST', `/api/epreuves/${epId}/questions`, q);
+  }
+  const { id: scId } = await api('POST', '/api/scenarios', { name: 'Sc', epreuves: [{ epreuve_id: epId, mode_override: override }] });
+  ctl.emit('launch-scenario', scId);
+  await until(ctl, (s) => s.game.hasScenario && s.game.menuVisible, 'scenario charge');
+  ctl.emit('sync-teams', Object.keys(scores).map((name) => ({ name, value: scores[name] })));
+  await until(ctl, (s) => s.teams.length === Object.keys(scores).length && s.teamScores.A === scores.A, 'equipes');
+  ctl.emit('launch-epreuve', epId);
+  await until(ctl, (s) => !s.game.menuVisible && !s.game.epreuveStarted, 'epreuve armee');
+  ctl.emit('start-epreuve');
+  await until(ctl, (s) => s.game.epreuveStarted, 'epreuve demarree');
+  return { epId, scId };
+}
+const qcm = (text, correct = 1, extra = {}) => ({ text, qcm_options: ['a', 'b', 'c'], qcm_correct_index: correct, host_note: 'b', ...extra });
+const answer = (team, value) => phone.emit('submit-answer', { team, value });
+const scoresOf = (s) => s.teamScores;
+
+test('API : reglages de mode enregistres, normalises, surcharges par scenario', async () => {
+  const { id } = await api('POST', '/api/epreuves', { name: 'X', response_type: 'qcm', mode_settings: { mode: 'ranking', rank1: 20, joker: { enabled: true, count: 3 } } });
+  const list = await api('GET', '/api/epreuves');
+  const ep = list.find((e) => e.id === id);
+  assert.equal(ep.mode_settings.mode, 'ranking');
+  assert.equal(ep.mode_settings.rank1, 20);
+  assert.equal(ep.mode_settings.joker.count, 3);
+  // ancien client : sans mode_settings, les reglages sont conserves
+  await api('PUT', `/api/epreuves/${id}`, { name: 'X2', response_type: 'qcm', default_points: 10 });
+  assert.equal((await api('GET', '/api/epreuves')).find((e) => e.id === id).mode_settings.mode, 'ranking');
+  const { id: sc } = await api('POST', '/api/scenarios', { name: 'S', epreuves: [{ epreuve_id: id, mode_override: { mode: 'allfriends', joker: { count: 1 }, bidon: 5 } }] });
+  const scenario = (await api('GET', '/api/scenarios')).find((s) => s.id === sc);
+  assert.deepEqual(scenario.epreuves[0].mode_override, { mode: 'allfriends', joker: { count: 1 } });
+});
+
+test('QCM "tous copains" : tous les justes marquent, points automatiques', async () => {
+  await setup({ mode_settings: { mode: 'allfriends' }, questions: [qcm('Q1')], points: 10 });
+  assert.equal(ctl.latest.game.current.mode.auto, true);
+  answer('A', 1); answer('B', 1); answer('C', 0);
+  const s = await until(ctl, (st) => Object.keys(st.game.validations).length === 3, 'validations');
+  assert.deepEqual([scoresOf(s).A, scoresOf(s).B, scoresOf(s).C], [10, 10, 0]);
+  assert.equal(s.game.validations.A.status, 'correct');
+  assert.equal(s.game.validations.C.status, 'wrong');
+  // le telephone ne recoit jamais la bonne reponse ni les notes de l'animateur
+  const pub = (await until(phone, (st) => st.game.current, 'etat telephone')).game.current.question;
+  assert.equal(pub.qcm_correct_index, undefined);
+  assert.equal(pub.host_note, undefined);
+});
+
+test('QCM "que le meilleur gagne" : seul le premier juste marque, la faute coute des points', async () => {
+  await setup({ mode_settings: { mode: 'bestwins', penalty: 4 }, questions: [qcm('Q1')], scores: { A: 10, B: 10, C: 10 } });
+  answer('A', 1);
+  await until(ctl, (s) => s.game.validations.A, 'A');
+  answer('B', 1); answer('C', 2);
+  const s = await until(ctl, (st) => Object.keys(st.game.validations).length === 3, 'validations');
+  assert.deepEqual([s.teamScores.A, s.teamScores.B, s.teamScores.C], [20, 10, 6]);
+});
+
+test('QCM classement : 1er, 2e, autres', async () => {
+  await setup({ mode_settings: { mode: 'ranking', rank1: 10, rank2: 6, rankOthers: 3 }, questions: [qcm('Q1')] });
+  for (const t of ['B', 'A', 'C']) { answer(t, 1); await until(ctl, (s) => s.game.validations[t], t); }
+  assert.deepEqual([ctl.latest.teamScores.B, ctl.latest.teamScores.A, ctl.latest.teamScores.C], [10, 6, 3]);
+});
+
+test('surcharge de scenario : le mode du scenario remplace celui de l\'epreuve', async () => {
+  await setup({ mode_settings: { mode: 'allfriends' }, override: { mode: 'ranking', rank1: 50 }, questions: [qcm('Q1')] });
+  assert.equal(ctl.latest.game.current.mode.mode, 'ranking');
+  answer('A', 1);
+  await until(ctl, (s) => s.game.validations.A, 'A');
+  assert.equal(ctl.latest.teamScores.A, 50);
+});
+
+test('joker + pari : annonce sans enonce, choix secrets, gains et pertes', async () => {
+  await setup({
+    mode_settings: { mode: 'allfriends', joker: { enabled: true, multiplier: 2, count: 1 }, bet: { enabled: true }, decisionSeconds: 0 },
+    questions: [qcm('Question secrete', 1, { teaser: 'Cinéma des années 80' }), qcm('Q2', 1, { teaser: 'Sport' })], scores: { A: 20, B: 20, C: 20 }, points: 10
+  });
+  // phase d'annonce : le display voit le theme, pas l'enonce ; le gestionnaire voit tout
+  const d = await until(display, (s) => s.game.current && s.game.current.mode.phase === 'announce', 'announce');
+  assert.equal(d.game.current.question.teaser, 'Cinéma des années 80');
+  assert.equal(d.game.current.question.text, null);
+  assert.equal(ctl.latest.game.current.question.text, 'Question secrete');
+  // personne ne peut repondre avant la revelation
+  answer('A', 1);
+  await sleep(80);
+  assert.equal(ctl.latest.game.answers.A, undefined);
+  // choix : A joker + mise 5 ; B mise trop haute (plafonnee au score) ; C passe
+  assert.deepEqual((await ack(phone, 'set-decision', { team: 'A', joker: true, bet: 5 })).decision, { joker: true, bet: 5 });
+  assert.equal((await ack(phone, 'set-decision', { team: 'B', joker: false, bet: 999 })).decision.bet, 20);
+  await ack(phone, 'set-decision', { team: 'C', joker: false, bet: 0 });
+  const secret = await until(ctl, (s) => s.game.current.mode.decidedTeams.length === 3, 'decisions');
+  assert.equal(secret.game.current.mode.decisions.A.joker, true);
+  assert.equal((await until(display, (s) => s.game.current.mode.decidedTeams.length === 3, 'display')).game.current.mode.decisions, null);
+  ctl.emit('reveal-question');
+  await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revele');
+  assert.equal((await until(display, (s) => s.game.current.mode.phase === 'play', 'display revele')).game.current.question.text, 'Question secrete');
+  assert.equal(ctl.latest.game.current.mode.teams.A.jokersLeft, 0, 'joker consomme');
+  answer('A', 1); answer('B', 0); answer('C', 1);
+  const s = await until(ctl, (st) => Object.keys(st.game.validations).length === 3, 'validations');
+  // A : (10 x 2 joker) + 5 de mise = 25 -> 45 ; B : mise de 20 perdue -> 0 ; C : 10 -> 30
+  assert.deepEqual([s.teamScores.A, s.teamScores.B, s.teamScores.C], [45, 0, 30]);
+  // 2e question : A n'a plus de joker (1 par scenario), la demande est ignoree
+  ctl.emit('next-question');
+  await until(ctl, (st) => st.game.current.questionIndex === 1 && st.game.current.mode.phase === 'announce', 'question 2');
+  assert.equal((await ack(phone, 'set-decision', { team: 'A', joker: true, bet: 0 })).decision.joker, false);
+});
+
+test('pari : une equipe a 0 point mise 1 point sans passer en negatif ; pas de reponse = mise perdue', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', bet: { enabled: true }, decisionSeconds: 0 }, questions: [qcm('Q1', 1, { teaser: 'T' }), qcm('Q2', 1, { teaser: 'T' })], scores: { A: 0, B: 10, C: 10 } });
+  assert.equal((await ack(phone, 'set-decision', { team: 'A', bet: 7 })).decision.bet, 1);
+  await ack(phone, 'set-decision', { team: 'B', bet: 4 });
+  ctl.emit('reveal-question');
+  await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revele');
+  answer('A', 1); // juste : 10 + 1
+  await until(ctl, (s) => s.game.validations.A, 'A');
+  assert.equal(ctl.latest.teamScores.A, 11);
+  ctl.emit('close-question'); // B n'a pas repondu : mise de 4 perdue
+  const s = await until(ctl, (st) => st.game.current.mode.settled, 'cloture');
+  assert.deepEqual([s.teamScores.B, s.teamScores.C], [6, 10]);
+});
+
+test('chaine : x1, x2, x3 puis remise a zero a la faute', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', chain: { enabled: true, cap: 3 } }, questions: [qcm('1'), qcm('2'), qcm('3'), qcm('4')] });
+  const expected = [10, 30, 60]; // cumul de A : 10, +20, +30
+  for (let i = 0; i < 3; i++) {
+    answer('A', 1);
+    await until(ctl, (s) => s.game.validations.A, 'A' + i);
+    assert.equal(ctl.latest.teamScores.A, expected[i]);
+    ctl.emit('next-question');
+    await until(ctl, (s) => s.game.current.questionIndex === i + 1, 'suivante');
+  }
+  answer('A', 0); // faute : serie a zero
+  await until(ctl, (s) => s.game.validations.A, 'faute');
+  assert.equal(ctl.latest.game.current.mode.teams.A.streak, 0);
+});
+
+test('eliminatoire : une faute elimine, derniere equipe en jeu = bonus, vie rendue par l\'animateur', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', elimination: { enabled: true, lives: 1, bonus: 25 } }, questions: [qcm('1'), qcm('2')] });
+  answer('A', 0); answer('B', 0);
+  const s = await until(ctl, (st) => st.game.current.mode.eliminationWinner === 'C', 'vainqueur');
+  assert.equal(s.game.current.mode.teams.A.eliminated, true);
+  assert.equal(s.teamScores.C, 25);
+  ctl.emit('adjust-life', { team: 'A', delta: 1 });
+  const s2 = await until(ctl, (st) => st.game.current.mode.teams.A.lives === 1, 'vie rendue');
+  assert.equal(s2.game.current.mode.teams.A.eliminated, false);
+  ctl.emit('next-question');
+  await until(ctl, (st) => st.game.current.questionIndex === 1, 'question 2');
+  answer('B', 1); // equipe eliminee : reponse refusee
+  await sleep(80);
+  assert.equal(ctl.latest.game.answers.B, undefined);
+});
+
+test('buzzer "que le meilleur gagne" : points auto, penalite, annulation', async () => {
+  await setup({ type: 'buzzer', mode_settings: { mode: 'bestwins', penalty: 3 }, questions: [{ text: 'Q1', host_note: 'r' }], scores: { A: 10, B: 10, C: 10 } });
+  phone.emit('buzz', 'A');
+  await until(ctl, (s) => s.round.activeTeam === 'A', 'A active');
+  const wrong = await ack(ctl, 'resolve-wrong', {});
+  assert.equal(wrong.auto, true);
+  assert.equal(ctl.latest.teamScores.A, 7);
+  assert.equal(ctl.latest.round.lastResult.penalty, 3);
+  assert.equal((await ack(ctl, 'undo-auto', {})).ok, true);
+  await until(ctl, (s) => s.teamScores.A === 10 && !s.round.excludedTeams.includes('A'), 'annule');
+  phone.emit('buzz', 'B');
+  await until(ctl, (s) => s.round.activeTeam === 'B', 'B active');
+  const good = await ack(ctl, 'resolve-correct', { team: 'B' });
+  assert.deepEqual([good.auto, good.points], [true, 10]);
+  assert.equal(ctl.latest.teamScores.B, 20);
+});
+
+test('mort subite : la main reste a l\'equipe tant qu\'elle ne se trompe pas', async () => {
+  await setup({ type: 'buzzer', mode_settings: { mode: 'suddendeath' }, questions: [{ text: 'Q1', host_note: 'r' }, { text: 'Q2', host_note: 'r' }, { text: 'Q3', host_note: 'r' }] });
+  phone.emit('buzz', 'A');
+  await until(ctl, (s) => s.round.activeTeam === 'A', 'A');
+  await ack(ctl, 'resolve-correct', { team: 'A' });
+  assert.equal(ctl.latest.game.current.mode.holder, 'A');
+  ctl.emit('next-question');
+  await until(ctl, (s) => s.game.current.questionIndex === 1 && s.round.open, 'Q2 ouverte');
+  phone.emit('buzz', 'B'); // B n'a pas la main
+  await sleep(80);
+  assert.equal(ctl.latest.round.buzzes.length, 0);
+  phone.emit('buzz', 'A');
+  await until(ctl, (s) => s.round.activeTeam === 'A', 'A reprend');
+  await ack(ctl, 'resolve-wrong', {}); // erreur : la main est perdue
+  assert.equal(ctl.latest.game.current.mode.holder, null);
+  phone.emit('buzz', 'B');
+  await until(ctl, (s) => s.round.activeTeam === 'B', 'B peut buzzer');
+});
+
+test('rattrapage : bonus pour l\'equipe en retard, mesure au debut de l\'epreuve', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', catchup: { enabled: true, maxBonusPct: 50 } }, questions: [qcm('1')], scores: { A: 100, B: 50, C: 0 }, points: 10 });
+  assert.equal(ctl.latest.game.current.mode.teams.C.catchup, 1.5);
+  answer('A', 1); answer('C', 1);
+  await until(ctl, (s) => s.game.validations.A && s.game.validations.C, 'validations');
+  assert.deepEqual([ctl.latest.teamScores.A, ctl.latest.teamScores.C], [110, 15]);
+});
+
+test('epreuve sans mode (historique) : validation manuelle inchangee', async () => {
+  await setup({ questions: [qcm('1')] });
+  assert.equal(ctl.latest.game.current.mode.auto, false);
+  answer('A', 1);
+  await until(ctl, (s) => s.game.answers.A, 'reponse');
+  assert.equal(ctl.latest.game.validations.A, undefined, 'pas de validation automatique');
+  ctl.emit('validate-answer', { team: 'A', correct: true });
+  await until(ctl, (s) => s.game.validations.A, 'validation manuelle');
+  assert.equal(ctl.latest.teamScores.A, 10);
+});
