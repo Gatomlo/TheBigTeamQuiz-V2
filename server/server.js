@@ -1869,7 +1869,7 @@ function currentForClient(includeSecret, forDisplay) {
   const rq = game.q;
   if (rq && rq.answerRevealed && info.responseType === 'qcm' && typeof info.question.qcm_correct_index === 'number') {
     const idx = info.question.qcm_correct_index;
-    rest.answer = { index: idx, text: (info.question.qcm_options || [])[idx] || '', note: forDisplay ? (info.question.host_note || null) : null };
+    rest.answer = { index: idx, text: (info.question.qcm_options || [])[idx] || '', note: (forDisplay && !(info.modeSettings && info.modeSettings.hideNote)) ? (info.question.host_note || null) : null };
   }
   return { ...rest, question, mode: buildModeInfo(info, includeSecret) };
 }

@@ -46,6 +46,8 @@ function normalizeModeSettings(raw, responseType) {
     revealWhenAllDecided: src.revealWhenAllDecided === undefined ? true : !!src.revealWhenAllDecided, // joker/pari : revele des que toutes les equipes ont choisi
     capPerQuestion: toInt(src.capPerQuestion, 0, 10000, 0), // plafond de gain par question et par equipe (0 = aucun)
     capPerEpreuve: toInt(src.capPerEpreuve, 0, 100000, 0),  // plafond de gain cumule sur l'epreuve (hors paris, 0 = aucun)
+    hidePanel: !!src.hidePanel,                             // projecteur : masque l'encadre du mode (equipes, mises, vies...) pendant l'epreuve
+    hideNote: !!src.hideNote,                               // projecteur : masque la note/anecdote affichee sous la bonne reponse (QCM)
     hideScores: !!src.hideScores,                           // scores caches aux equipes et au display pendant l'epreuve
     rank1: toInt(src.rank1, 0, 1000, 10),                  // ranking
     rank2: toInt(src.rank2, 0, 1000, 6),

@@ -2038,7 +2038,10 @@ function renderModePanel(state){
   if(!mode || !mode.auto){ $panel.prop('hidden', true); lastModePanelKey = ''; return; }
   var s = mode.settings, announcing = mode.phase === 'announce', isControl = APP_MODE === 'control';
   var responseType = game.current.responseType;
+  var hideChips = APP_MODE === 'display' && !!s.hidePanel; // projecteur : l'encadre n'apparait que pour l'annonce du theme
+  if(hideChips && !announcing){ $panel.prop('hidden', true); lastModePanelKey = ''; return; }
   $panel.prop('hidden', false);
+  $('#modeTeams').prop('hidden', hideChips);
   $('#modeLabel').text('🎮 ' + modeSummary(s));
   $('#modeRules').text(modeRules(s));
   $('#modeAnnounce').prop('hidden', !announcing);
@@ -2369,6 +2372,8 @@ function modeFormHtml(){
       '<div><label class="atCheck"><input type="checkbox" data-m="catchup.visible"> Montrer le bonus aux équipes <small>(sinon discret)</small></label></div></div>' +
     '<div class="atLbl atModeOpts">Plafonds et suspense</div>' +
     '<div class="atTwo">' + modeNum('capPerQuestion', 'Gain maximum par question', '(0 = aucun)') + modeNum('capPerEpreuve', 'Gain maximum par épreuve', '(0 = aucun, hors paris)') + '</div>' +
+    '<label class="atCheck"><input type="checkbox" data-m="hidePanel"> Masquer sur le projecteur l\'encadré du mode (équipes, mises, vies…) <small>(l\'animateur le voit toujours)</small></label>' +
+    '<label class="atCheck"><input type="checkbox" data-m="hideNote"> Masquer sur le projecteur la note / anecdote sous la bonne réponse</label>' +
     '<label class="atCheck"><input type="checkbox" data-m="hideScores"> Masquer les scores aux équipes et au projecteur pendant l\'épreuve <small>(le bilan les révèle)</small></label>' +
     '<div class="atRulesLine" data-m-rules></div>' +
     '<details class="atModeSim"><summary>🧪 Simuler un cas (aperçu des points)</summary>' +
@@ -3975,7 +3980,7 @@ $(document).on('keydown', function(e){
 // =====================================================================================================
 var MODE_DEFAULTS = {
   mode: 'classic', timeFloorPct: 20, timeWindow: 30, penalty: 5, decisionSeconds: 20, revealWhenAllDecided: true,
-  capPerQuestion: 0, capPerEpreuve: 0, hideScores: false, rank1: 10, rank2: 6, rankOthers: 3,
+  capPerQuestion: 0, capPerEpreuve: 0, hidePanel: false, hideNote: false, hideScores: false, rank1: 10, rank2: 6, rankOthers: 3,
   joker: { enabled: false, multiplier: 2, count: 1, scope: 'scenario' }, bet: { enabled: false },
   elimination: { enabled: false, lives: 1, bonus: 20 }, chain: { enabled: false, cap: 3 },
   catchup: { enabled: false, maxBonusPct: 50, onlyLast: false, visible: true }

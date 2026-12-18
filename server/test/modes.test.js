@@ -400,3 +400,12 @@ test('epreuve choisie mais pas lancee : la question n\'est envoyee ni aux teleph
   const after = await until(phone, (s) => s.game.epreuveStarted, 'demarree');
   assert.equal(after.game.current.question.text, 'QUESTION SECRETE');
 });
+
+test('option hideNote : la note sous la bonne reponse n\'est plus envoyee au display', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', hideNote: true, hidePanel: true }, questions: [qcm('QN', 1, { host_note: 'secret anecdote' })] });
+  await until(phone, (s) => s.game.current && s.game.current.question.text === 'QN', 'QN');
+  answer('A', 1); answer('B', 1); answer('C', 1);
+  const sd = await until(display, (s) => s.game.current && s.game.current.answer, 'revelation display');
+  assert.equal(sd.game.current.answer.note, null);
+  assert.equal(sd.game.current.mode.settings.hidePanel, true);
+});
