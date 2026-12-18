@@ -64,7 +64,7 @@ function create(deps) {
     };
     const epreuves = allEp.filter((e) => epIds.has(e.id)).map((e) => ({
       name: e.name, response_type: e.response_type, category: e.category, default_points: e.default_points,
-      timer_enabled: !!e.timer_enabled, timer_seconds: e.timer_seconds, host_note: e.host_note,
+      timer_enabled: !!e.timer_enabled, timer_seconds: e.timer_seconds, host_note: e.host_note, description: e.description || null,
       mode_settings: gm.normalizeModeSettings(e.mode_settings),
       questions: db.prepare('SELECT * FROM questions WHERE epreuve_id = ? ORDER BY order_index').all(e.id).map((q) => ({
         text: q.text, images: (q.images ? JSON.parse(q.images) : []).map(mediaName),
@@ -87,7 +87,7 @@ function create(deps) {
     const doc = {
       format: FORMAT, version: 1, exported_at: new Date().toISOString(), epreuves, fx: fxLib,
       scenarios: scenarios.map((s) => ({
-        name: s.name, show_menu_on_display: !!s.show_menu_on_display, vote_settings: normalizeVoteSettings(s.vote_settings), fx_rules: scenarioFx[s.id],
+        name: s.name, description: s.description || null, show_menu_on_display: !!s.show_menu_on_display, vote_settings: normalizeVoteSettings(s.vote_settings), fx_rules: scenarioFx[s.id],
         epreuves: linkRows[s.id].map((l) => ({
           name: l.epreuve_name, response_type_override: l.response_type_override, default_points_override: l.default_points_override,
           mode_override: gm.sanitizeOverride(l.mode_override)
@@ -149,12 +149,12 @@ function create(deps) {
 
     const idByName = new Map();    // nom d'epreuve (archive) -> id local
     const findEp = db.prepare('SELECT id FROM epreuves WHERE name = ? ORDER BY id LIMIT 1');
-    const insEp = db.prepare('INSERT INTO epreuves (name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings) VALUES (?,?,?,?,?,?,?,?)');
+    const insEp = db.prepare('INSERT INTO epreuves (name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings, description) VALUES (?,?,?,?,?,?,?,?,?)');
     const insQ = db.prepare('INSERT INTO questions (epreuve_id, order_index, text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start, teaser) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
     const archiveEp = new Map((doc.epreuves || []).map((e) => [e && e.name, e]));
 
     const epFields = (e) => [TYPES.includes(e.response_type) ? e.response_type : 'buzzer', str(e.category, 100), Math.max(0, parseInt(e.default_points, 10)) || 10, e.timer_enabled ? 1 : 0,
-      Math.max(1, parseInt(e.timer_seconds, 10)) || 30, str(e.host_note), JSON.stringify(gm.normalizeModeSettings(e.mode_settings))];
+      Math.max(1, parseInt(e.timer_seconds, 10)) || 30, str(e.host_note), JSON.stringify(gm.normalizeModeSettings(e.mode_settings)), str(e.description, 500)];
     const createEpreuve = (e, forcedName) => {
       const name = forcedName || str(e.name, 200);
       if (o.dry) return -1;
@@ -165,7 +165,7 @@ function create(deps) {
     // 'replace' : met a jour l'epreuve locale de meme nom (reglages + toutes les questions remplacees ; l'id est conserve).
     const replaceEpreuve = (id, e) => {
       if (o.dry) return;
-      db.prepare('UPDATE epreuves SET response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=?, mode_settings=? WHERE id=?').run(...epFields(e), id);
+      db.prepare('UPDATE epreuves SET response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=?, mode_settings=?, description=? WHERE id=?').run(...epFields(e), id);
       db.prepare('DELETE FROM questions WHERE epreuve_id = ?').run(id);
       fillQuestions(id, e);
     };
@@ -220,7 +220,7 @@ function create(deps) {
         if (!e || !str(e.name, 200)) { report.warnings.push('Epreuve sans nom ignoree.'); return; }
         resolveEp(e.name, false);
       });
-      const insSc = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings, fx_rules) VALUES (?,?,?,?)');
+      const insSc = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings, fx_rules, description) VALUES (?,?,?,?,?)');
       const insLink = db.prepare('INSERT INTO scenario_epreuves (scenario_id, epreuve_id, order_index, response_type_override, default_points_override, mode_override) VALUES (?,?,?,?,?,?)');
       (doc.scenarios || []).forEach((s) => {
         if (!s || !str(s.name, 200)) { report.warnings.push('Scenario sans nom ignore.'); return; }
@@ -240,11 +240,11 @@ function create(deps) {
           let sid;
           if (replacing) {
             sid = taken.id;
-            db.prepare('UPDATE scenarios SET show_menu_on_display=?, vote_settings=?, fx_rules=? WHERE id=?')
-              .run(s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules)), sid);
+            db.prepare('UPDATE scenarios SET show_menu_on_display=?, vote_settings=?, fx_rules=?, description=? WHERE id=?')
+              .run(s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules)), str(s.description, 500), sid);
             db.prepare('DELETE FROM scenario_epreuves WHERE scenario_id = ?').run(sid);
           } else {
-            sid = Number(insSc.run(finalName, s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules))).lastInsertRowid);
+            sid = Number(insSc.run(finalName, s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules)), str(s.description, 500)).lastInsertRowid);
           }
           links.forEach(({ id, l }, i) => {
             const ov = gm.sanitizeOverride(l.mode_override);
