@@ -31,11 +31,11 @@ const BUILTIN = [
   { id: 'flash', label: '⚡ Flash', animation: 'flash', jingle: null, duration: 900 },
   { id: 'shake', label: '💥 Tremblement', animation: 'shake', jingle: 'lose', duration: 1200 },
   { id: 'rain', label: '🌧 Pluie', animation: 'rain', jingle: 'lose', duration: 3000 },
-  { id: 'jingle-win', label: '🎵 Jingle : victoire', animation: null, jingle: 'win', duration: 1800 },
-  { id: 'jingle-fanfare', label: '🎺 Jingle : fanfare', animation: null, jingle: 'fanfare', duration: 2500 },
-  { id: 'jingle-lose', label: '😬 Jingle : raté', animation: null, jingle: 'lose', duration: 1500 },
-  { id: 'jingle-drumroll', label: '🥁 Jingle : roulement', animation: null, jingle: 'drumroll', duration: 2500 },
-  { id: 'jingle-reveal', label: '🔔 Jingle : révélation', animation: null, jingle: 'reveal', duration: 1500 }
+  { id: 'jingle-win', label: '🎵 Jingle : victoire', animation: null, jingle: 'win', duration: 2300 },
+  { id: 'jingle-fanfare', label: '🎺 Jingle : fanfare', animation: null, jingle: 'fanfare', duration: 3300 },
+  { id: 'jingle-lose', label: '😬 Jingle : raté', animation: null, jingle: 'lose', duration: 2500 },
+  { id: 'jingle-drumroll', label: '🥁 Jingle : roulement', animation: null, jingle: 'drumroll', duration: 3500 },
+  { id: 'jingle-reveal', label: '🔔 Jingle : révélation', animation: null, jingle: 'reveal', duration: 1900 }
 ];
 const ANIMATIONS = ['confetti', 'fireworks', 'stars', 'flash', 'shake', 'rain'];
 const JINGLES = ['win', 'fanfare', 'lose', 'drumroll', 'reveal'];

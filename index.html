@@ -162,6 +162,7 @@
               <div class="menuGroup">
                 <button id="manageEpreuvesButton" type="button" class="sact"><svg class="i"><use href="#i-film"/></svg>Gérer les épreuves</button>
                 <button id="manageScenariosButton" type="button" class="sact"><svg class="i"><use href="#i-list"/></svg>Gérer les scénarios</button>
+                <button id="manageEffectsButton" type="button" class="sact"><svg class="i"><use href="#i-bolt"/></svg>Gérer les effets</button>
                 <button id="openGameHistoryModalButton" type="button" class="sact"><svg class="i"><use href="#i-clock"/></svg>Historique des parties</button>
               </div>
               <div class="menuGroup">
@@ -350,7 +351,7 @@
               <button id="openDisplayWindowButton" type="button" class="act wide"><svg class="i"><use href="#i-monitor"/></svg>Ouvrir l’écran d’affichage</button>
             </div>
             <div class="fxCollect col-2 panel" id="fxPanel">
-              <h5 class="columnTitle">Effets <button type="button" id="fxManageButton" class="phoneBtn" title="Gérer mes effets (GIF, sons, images, vidéos)">⚙</button></h5>
+              <h5 class="columnTitle">Effets</h5>
               <div id="fxButtons" class="fxButtons"></div>
               <input type="text" id="fxCaptionInput" class="form-control form-control-sm" placeholder="Légende (facultatif), ex. Bravo les Tigres !" maxlength="80">
               <label class="fxCheck"><input type="checkbox" id="fxPhonesInput"> Aussi sur les téléphones</label>
@@ -801,6 +802,7 @@
                       <button id="atScFxAdd" type="button" class="atBtn atSm">+ Règle</button>
                       <button id="atScFxSuggest" type="button" class="atBtn atSm">Règles conseillées</button>
                     </div>
+                    <div id="atScFxPick" class="atFxPick" hidden></div>
                     <div class="atHelp">« Quand [événement] → jouer [effet] ». Légende : {team} = équipe concernée.</div>
                   </div>
                 </details>
