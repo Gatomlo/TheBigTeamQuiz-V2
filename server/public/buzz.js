@@ -550,6 +550,8 @@ function renderQcmBlock(game){
     btn.classList.toggle('selected', !!myAnswer && myAnswer.value === index && !myValidation);
     btn.classList.toggle('correctAnswer', !!myAnswer && myAnswer.value === index && !!myValidation && myValidation.status === 'correct');
     btn.classList.toggle('wrongAnswer', !!myAnswer && myAnswer.value === index && !!myValidation && myValidation.status === 'wrong');
+    btn.classList.toggle('trueAnswer', !!game.current.answer && game.current.answer.index === index);
+    if (game.current.answer) btn.disabled = true;
   });
 
   if (!myAnswer) {
@@ -562,6 +564,11 @@ function renderQcmBlock(game){
     qcmStatus.textContent = 'Mauvaise réponse.' + (myValidation.points < 0 ? ' ' + myValidation.points + ' points' : '');
   }
   if (eliminatedNow(game) && !myAnswer) qcmStatus.textContent = 'Votre équipe est éliminée de cette épreuve.';
+  const revealed = game.current.answer;
+  if (revealed) {
+    const mine = myAnswer && myValidation && myValidation.status === 'wrong' ? ' ' : '';
+    qcmStatus.textContent = (qcmStatus.textContent ? qcmStatus.textContent + ' ' : (myAnswer ? '' : 'Temps écoulé. ')) + mine + 'La bonne réponse était : ' + revealed.text;
+  }
 }
 
 function renderDirectBlock(game){

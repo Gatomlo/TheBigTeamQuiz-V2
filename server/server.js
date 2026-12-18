@@ -1328,7 +1328,7 @@ function freshModeState() {
 }
 // Etat de la question courante : phase 'announce' (theme annonce, jokers/paris) puis 'play'.
 function freshQuestionState() {
-  return { phase: 'play', openedAt: Date.now(), decisionEndsAt: null, decisions: {}, revealAt: null, correct: [], awarded: {}, betResults: {}, settled: false };
+  return { phase: 'play', openedAt: Date.now(), decisionEndsAt: null, decisions: {}, revealAt: null, correct: [], awarded: {}, betResults: {}, settled: false, answerRevealed: false };
 }
 let decisionTimer = null;
 let unanimityTimer = null;
@@ -1597,7 +1597,37 @@ function revealQuestion() {
   return true;
 }
 
+// Revelation de la bonne reponse d'un QCM (display + telephones) : quand toutes les equipes en jeu ont repondu,
+// a la fin du temps de la question, ou sur demande de l'animateur. Les reponses sont verrouillees ensuite.
+// Le serveur n'envoie la bonne reponse aux clients qu'une fois revelee (voir currentForClient).
+let answerRevealTimer = null;
+const ANSWER_REVEAL_DELAY_MS = 1500;
+function clearAnswerRevealTimer() { if (answerRevealTimer) { clearTimeout(answerRevealTimer); answerRevealTimer = null; } }
+function canRevealAnswer() {
+  const info = currentQuestionInfo(), q = game.q;
+  return !!(info && q && info.responseType === 'qcm' && game.epreuveStarted && q.phase === 'play' && !q.answerRevealed
+    && typeof info.question.qcm_correct_index === 'number');
+}
+function revealAnswer() {
+  if (!canRevealAnswer()) return false;
+  clearAnswerRevealTimer();
+  game.q.answerRevealed = true;
+  return true;
+}
+// Appele a chaque reponse recue : si toutes les equipes en jeu ont repondu, revelation apres un court delai.
+function scheduleAnswerRevealIfAllAnswered() {
+  if (answerRevealTimer || !canRevealAnswer()) return;
+  const s = currentQuestionInfo().modeSettings;
+  const alive = teams.filter((t) => !isEliminated(t, s));
+  if (!alive.length || !alive.every((t) => game.answers[t])) return;
+  const q = game.q;
+  answerRevealTimer = setTimeout(() => {
+    answerRevealTimer = null;
+    if (game.q === q && revealAnswer()) broadcastState();
+  }, ANSWER_REVEAL_DELAY_MS);
+}
 function openCurrentQuestion() {
+  clearAnswerRevealTimer();
   game.answers = {};
   game.validations = {};
   game.mediaSeekSeconds = 0;
@@ -1648,6 +1678,14 @@ function beginQuestionPlay(info) {
     }
   } else {
     round = freshRound(); // non utilise pour qcm/direct, garde l'etat propre
+    if (info && info.responseType === 'qcm' && info.timerEnabled && info.timerSeconds > 0) {
+      const q = game.q;
+      clearAnswerRevealTimer();
+      answerRevealTimer = setTimeout(() => { // fin du temps : la bonne reponse est revelee
+        answerRevealTimer = null;
+        if (game.q === q && revealAnswer()) broadcastState();
+      }, info.timerSeconds * 1000);
+    }
   }
 }
 
@@ -1691,7 +1729,7 @@ function advanceQuestion(delta) {
 
 // Vue de la question courante pour les clients. Les telephones et le display ne recoivent ni la reponse, ni les
 // notes de l'animateur, ni (pendant l'annonce joker/pari) l'enonce de la question : seulement son theme.
-function currentForClient(includeSecret) {
+function currentForClient(includeSecret, forDisplay) {
   const info = currentQuestionInfo();
   if (!info) return null;
   const { modeSettings, ...rest } = info;
@@ -1703,6 +1741,12 @@ function currentForClient(includeSecret) {
       ? { id: pub.id, order_index: pub.order_index, teaser: pub.teaser, text: null, images: [], audio_path: null, video_path: null, qcm_options: null, media_url: null, media_start: null }
       : pub;
     rest.hostNote = null;
+  }
+  // Bonne reponse (QCM) : seulement une fois revelee ; la note de l'animateur (anecdote) ne va qu'au display.
+  const rq = game.q;
+  if (rq && rq.answerRevealed && info.responseType === 'qcm' && typeof info.question.qcm_correct_index === 'number') {
+    const idx = info.question.qcm_correct_index;
+    rest.answer = { index: idx, text: (info.question.qcm_options || [])[idx] || '', note: forDisplay ? (info.question.host_note || null) : null };
   }
   return { ...rest, question, mode: buildModeInfo(info, includeSecret) };
 }
@@ -1870,7 +1914,7 @@ function scoresHiddenNow() {
   return !!(epreuve && epreuve.mode_settings && epreuve.mode_settings.hideScores && game.epreuveStarted && !game.menuVisible);
 }
 
-function currentState(includeSecret) {
+function currentState(includeSecret, forDisplay) {
   const hide = !includeSecret && scoresHiddenNow();
   return {
     teams, teamScores: hide ? {} : teamScores, scoresHidden: hide,
@@ -1902,7 +1946,7 @@ function currentState(includeSecret) {
       mediaPlaying: game.mediaPlaying,
       mediaSeekSeconds: game.mediaSeekSeconds,
       mediaSeekToken: game.mediaSeekToken,
-      current: currentForClient(!!includeSecret),
+      current: currentForClient(!!includeSecret, !!forDisplay),
       answers: game.answers,
       validations: game.validations
     }
@@ -1917,8 +1961,10 @@ function broadcastState() {
   scheduleSnapshot();
   const full = currentState(true);
   const redacted = currentState(false); // display et telephones : sans scores du vote cache, sans reponses ni choix secrets
+  const forDisplay = currentState(false, true); // idem + note de l'animateur de la question revelee
   for (const [id, s] of io.sockets.sockets) {
-    s.emit('state', socketRoles.get(id) === 'control' ? full : redacted);
+    const role = socketRoles.get(id);
+    s.emit('state', role === 'control' ? full : (role === 'display' ? forDisplay : redacted));
   }
 }
 
@@ -2503,7 +2549,7 @@ io.on('connection', (socket) => {
     if (!info || info.responseType === 'buzzer' || !game.epreuveStarted) return;
     if (typeof team !== 'string' || !teams.includes(team)) return;
     if (game.answers[team]) return;
-    if (game.q && (game.q.phase !== 'play' || game.q.settled)) return; // question pas encore revelee, ou deja cloturee
+    if (game.q && (game.q.phase !== 'play' || game.q.settled || game.q.answerRevealed)) return; // question pas encore revelee, cloturee, ou reponse deja revelee
     if (isEliminated(team, info.modeSettings)) return;
     game.answers[team] = { value, ts: Date.now() };
     // QCM avec mode de jeu : la bonne reponse est connue, les points sont attribues tout de suite.
@@ -2513,8 +2559,12 @@ io.on('connection', (socket) => {
       scoreAnswer(team, info, Number(value) === correctIndex);
       commitUndo();
     }
+    scheduleAnswerRevealIfAllAnswered();
     broadcastState();
   });
+
+  // L'animateur revele la bonne reponse du QCM (display + telephones).
+  socket.on('reveal-answer', () => { if (revealAnswer()) broadcastState(); });
 
   // Envoye par l'ecran animateur pour valider/refuser la reponse d'une equipe (qcm/direct) ;
   // applique les points par defaut de l'epreuve (ou l'override du scenario), sauf montant fourni.

@@ -1937,6 +1937,7 @@ function renderQuestionContent(state){
   if(isQcmOrDirect){
     renderAnswersReceived(state);
   }
+  renderAnswerReveal(state);
   renderQuestionBuzzStatus(state);
   renderBuzzLockStatus(state);
 }
@@ -2045,6 +2046,21 @@ $('#releaseHoldButton').on('click', function(){ if(buzzSocket) buzzSocket.emit('
 $(document).on('click', '.modeLife', function(){
   if(buzzSocket) buzzSocket.emit('adjust-life', { team: $(this).data('team'), delta: parseInt($(this).data('delta'), 10) || 1 });
 });
+
+// Bonne reponse du QCM : revelee par le serveur (toutes les equipes ont repondu, fin du temps, ou bouton animateur).
+function renderAnswerReveal(state){
+  var game = state.game, cur = game.current;
+  var ans = cur && cur.answer;
+  var isQcm = !!cur && cur.responseType === 'qcm' && game.epreuveStarted;
+  $('#answerRevealBox').prop('hidden', !ans);
+  if(ans){
+    $('#answerRevealText').text(ans.text || '');
+    var note = APP_MODE === 'display' ? (ans.note || '') : '';
+    $('#answerRevealNote').text(note).prop('hidden', !note);
+  }
+  $('#revealAnswerButton').prop('hidden', APP_MODE !== 'control' || !isQcm || !!ans || (cur.mode && cur.mode.phase === 'announce'));
+}
+$('#revealAnswerButton').on('click', function(){ if(buzzSocket) buzzSocket.emit('reveal-answer'); });
 
 function renderAnswersReceived(state){
   var game = state.game;

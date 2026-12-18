@@ -152,6 +152,7 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 
 .qcmOptionButton.selected { background: linear-gradient(135deg, var(--pb), var(--pc)); border-color: transparent; color: #2b1100; opacity: 1; }
 .qcmOptionButton.correctAnswer { background: var(--good); border-color: transparent; color: #04200f; opacity: 1; }
+.qcmOptionButton.trueAnswer { outline: 3px solid var(--good); opacity: 1; }
 .qcmOptionButton.wrongAnswer { background: var(--bad); border-color: transparent; color: #2a0409; opacity: 1; }
 
 /* Buzzer : un grand orbe, l'etat se lit a la couleur et au texte */

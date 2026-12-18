@@ -1991,3 +1991,10 @@ body.fxShake{ animation:fxShakeAnim .5s linear 3; }
 
 #atelierModal .atFilters{display:grid;grid-template-columns:1fr 1fr;gap:.35rem;padding-top:0}
 #atelierModal .atFilters #atScFPresence,#atelierModal .atFilters #atScFReset{grid-column:1/-1}
+
+.answerRevealBox{ margin-top:.6rem; padding:.6rem .8rem; border-radius:.6rem; background:rgba(46,125,50,.22); border:2px solid #4B967D; text-align:center; }
+.answerRevealLabel{ font-size:.8rem; text-transform:uppercase; letter-spacing:.08em; opacity:.8; }
+.answerRevealText{ font-size:1.6rem; font-weight:700; }
+.answerRevealNote{ margin-top:.3rem; font-style:italic; opacity:.9; }
+body.mode-display .answerRevealText{ font-size:2.6rem; }
+body.mode-display .answerRevealNote{ font-size:1.5rem; }

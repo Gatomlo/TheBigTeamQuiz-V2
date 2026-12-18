@@ -344,3 +344,27 @@ test('repetition generale d\'un scenario : estimation chiffree et alertes', asyn
   assert.equal(r.epreuves.length, 1);
   assert.ok(r.warnings.some((w) => /sans annonce/.test(w)), 'joker sans annonce signale');
 });
+
+test('QCM : la bonne reponse n\'est revelee qu\'apres que tout le monde a repondu (ou sur demande), la note va au display seul', async () => {
+  await setup({ mode_settings: { mode: 'allfriends' }, questions: [qcm('Q1', 1, { host_note: 'anecdote' }), qcm('Q2', 2)] });
+  const s0 = await until(phone, (s) => s.game.current && s.game.current.question.text === 'Q1', 'Q1 sur telephone');
+  assert.equal(s0.game.current.answer, undefined, 'rien avant la revelation');
+  answer('A', 0); answer('B', 1);
+  await sleep(1900);
+  assert.equal(phone.latest.game.current.answer, undefined, 'une equipe n\'a pas repondu : pas de revelation');
+  answer('C', 1);
+  const sp = await until(phone, (s) => s.game.current && s.game.current.answer, 'revelation auto');
+  assert.deepEqual([sp.game.current.answer.index, sp.game.current.answer.text, sp.game.current.answer.note], [1, 'b', null]);
+  const sd = await until(display, (s) => s.game.current && s.game.current.answer, 'revelation display');
+  assert.equal(sd.game.current.answer.note, 'anecdote');
+  // reponses verrouillees apres la revelation
+  const before = JSON.stringify(ctl.latest.game.answers);
+  answer('A', 2); await sleep(100);
+  assert.equal(JSON.stringify(ctl.latest.game.answers), before);
+  // question suivante : repart a zero, revelation a la demande de l'animateur
+  ctl.emit('next-question');
+  await until(phone, (s) => s.game.current && s.game.current.question.text === 'Q2' && !s.game.current.answer, 'Q2');
+  ctl.emit('reveal-answer');
+  const sp2 = await until(phone, (s) => s.game.current && s.game.current.answer, 'revelation manuelle');
+  assert.equal(sp2.game.current.answer.text, 'c');
+});
