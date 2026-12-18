@@ -1116,6 +1116,30 @@ function escapeHtml(text){
   });
 }
 
+// Pastilles « modalité + mode de jeu » de la question en cours (barre du haut du gestionnaire).
+function renderModeBadges(state){
+  var game = state.game, cur = game && game.current;
+  var $b = $('#crumbBadges');
+  if(!cur || game.menuVisible){ $b.prop('hidden', true).html(''); return; }
+  var s = cur.mode && cur.mode.settings;
+  var modeTxt = s ? (modeSummary(s) || 'Classique') : 'Classique';
+  var manual = !(cur.mode && cur.mode.auto);
+  $b.html('<span class="crumbBadge" title="Modalité de réponse">' + escapeHtml(RESPONSE_LABELS[cur.responseType] || cur.responseType) + '</span>' +
+    '<span class="crumbBadge crumbMode" title="Mode de jeu">🎮 ' + escapeHtml(modeTxt) + '</span>' +
+    '<span class="crumbBadge" title="' + (manual ? 'Les points sont attribués à la main' : 'Les points sont calculés par le serveur') + '">' + (manual ? '✋ points manuels' : '⚙ points auto') + '</span>').prop('hidden', false);
+}
+
+// Zone « Buzzer en direct » : inutile (grisée, inactive) quand la question se joue sur les telephones (QCM / reponse directe).
+function renderBuzzerAvailability(state){
+  var game = state.game, cur = game && game.current;
+  var off = !!(cur && !game.menuVisible && game.hasScenario && cur.responseType !== 'buzzer');
+  var $p = $('.buzzerCollect');
+  $p.toggleClass('buzzOff', off);
+  $p.find('button, input').prop('disabled', off);
+  $p.attr('aria-disabled', off ? 'true' : null);
+  $('#buzzerOffNote').prop('hidden', !off).text(off ? (cur.responseType === 'qcm' ? 'QCM : le buzzer n\'est pas utilisé' : 'Réponse directe : pas de buzzer') : '');
+}
+
 function renderCrumb(state){
   if(APP_MODE !== 'control') return;
   var game = state.game;
@@ -1129,6 +1153,8 @@ function renderCrumb(state){
   }
   $('#crumbT').text(title);
   $('#crumbS').text(sub);
+  renderModeBadges(state);
+  renderBuzzerAvailability(state);
   $('#sidebarScenarioName').text((game && game.scenarioName) || (game && game.hasScenario ? 'Scénario en cours' : 'Aucun scénario lancé'));
 }
 
@@ -3498,15 +3524,19 @@ $(document).on('keydown', function(e){
   switch(e.key){
     case ' ':
       e.preventDefault(); // evite de faire defiler la page
+      if($('.buzzerCollect').hasClass('buzzOff')) break;
       $('#openBuzzButton').trigger('click');
       break;
     case 'l': case 'L':
+      if($('.buzzerCollect').hasClass('buzzOff')) break;
       $('#lockAllButton').trigger('click');
       break;
     case 'u': case 'U':
+      if($('.buzzerCollect').hasClass('buzzOff')) break;
       $('#unlockAllButton').trigger('click');
       break;
     case 'r': case 'R':
+      if($('.buzzerCollect').hasClass('buzzOff')) break;
       $('#unlockRemainingButton').trigger('click');
       break;
     case 'ArrowRight':

@@ -147,6 +147,7 @@
       <div class="mainc">
         <div class="bar">
           <div class="crumb"><b id="crumbT">Aucune épreuve en cours</b><span id="crumbS">Choisissez un scénario puis une épreuve</span></div>
+          <div id="crumbBadges" class="crumbBadges" hidden></div>
           <div id="displayConnectionStatus" class="connectionStatusBar"></div>
           <div id="phoneConnectionStatus" class="connectionStatusBar"></div>
           <div class="menuWrap">
@@ -264,6 +265,7 @@
           <div class="buzzerCollect col-3 panel">
             <div class="ph">
               <h5 class="columnTitle">Buzzer en direct</h5>
+              <span id="buzzerOffNote" class="buzzerOffNote" hidden></span>
               <div class="seg" role="group" aria-label="Mode de buzz">
                 <button type="button" id="modeSingleBtn" data-bmode="single" aria-pressed="false">Un seul</button>
                 <button type="button" id="modePodiumBtn" data-bmode="podium3" aria-pressed="false">Podium de 3</button>

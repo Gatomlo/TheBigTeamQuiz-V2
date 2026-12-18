@@ -1998,3 +1998,9 @@ body.fxShake{ animation:fxShakeAnim .5s linear 3; }
 .answerRevealNote{ margin-top:.3rem; font-style:italic; opacity:.9; }
 body.mode-display .answerRevealText{ font-size:2.6rem; }
 body.mode-display .answerRevealNote{ font-size:1.5rem; }
+
+body.mode-control .crumbBadges{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+body.mode-control .crumbBadge{font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line,rgba(127,127,127,.4));background:rgba(255,147,79,.14);white-space:nowrap}
+body.mode-control .crumbBadge.crumbMode{background:rgba(75,150,125,.18)}
+body.mode-control .buzzerCollect.buzzOff{opacity:.45;filter:grayscale(.85);pointer-events:none;user-select:none}
+body.mode-control .buzzerOffNote{display:block;width:100%;font-size:12px;font-style:italic;opacity:.9}

@@ -1104,6 +1104,12 @@ function handleWrong() {
   }
 }
 
+// Question qcm/direct en cours : pas de buzzer (les commandes de buzz sont sans objet et ne doivent rien modifier : minuteur, piste, "Trop tard").
+function buzzerNotApplicable() {
+  const info = currentQuestionInfo();
+  return !!(info && info.responseType !== 'buzzer');
+}
+
 // ---- Partie en cours (scenario charge, position, reponses qcm/direct) ----
 let game = {
   scenario: null,   // { id, name, epreuves: [{id, name, response_type, default_points, category, questions}] }
@@ -2105,6 +2111,7 @@ io.on('connection', (socket) => {
   // Envoye par l'ecran animateur : reouvre le buzzer a TOUTES les equipes (remise a zero complete,
   // y compris le temps pour buzzer si l'epreuve en a un).
   socket.on('unlock-all', () => {
+    if (buzzerNotApplicable()) return;
     if (game.scenario && !game.menuVisible && !game.epreuveStarted) return; // voir open-round
     if (game.q && game.q.phase === 'announce') return; // la question n'est pas encore revelee
     clearAnswerDeadlineTimer();
@@ -2135,6 +2142,7 @@ io.on('connection', (socket) => {
   // Envoye par l'ecran animateur : reouvre uniquement pour les equipes qui n'ont pas
   // encore repondu (les equipes deja exclues le restent).
   socket.on('unlock-remaining', () => {
+    if (buzzerNotApplicable()) return;
     if (game.scenario && !game.menuVisible && !game.epreuveStarted) return; // voir open-round
     if (game.q && game.q.phase === 'announce') return; // la question n'est pas encore revelee
     clearAnswerDeadlineTimer();
@@ -2168,6 +2176,7 @@ io.on('connection', (socket) => {
   // Envoye par l'ecran animateur pour ouvrir une nouvelle manche de buzz (question de type buzzer,
   // hors scenario, ou pour relancer manuellement la question courante).
   socket.on('open-round', () => {
+    if (buzzerNotApplicable()) return;
     // Une epreuve de scenario armee mais pas encore demarree ne doit pas pouvoir
     // etre ouverte par ce raccourci : ca passe par "Lancer l'epreuve" uniquement.
     if (game.scenario && !game.menuVisible && !game.epreuveStarted) return;
