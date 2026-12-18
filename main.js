@@ -1923,14 +1923,14 @@ function renderQuestionContent(state){
   var $images = $('#questionImages');
   $images.html('');
   (q.images || []).forEach(function(src){
-    $images.append($('<img>').attr('src', src));
+    $images.append($('<img>').attr('src', mediaUrl(src)));
   });
 
   var $audio = $('#questionAudio');
   var $video = $('#questionVideo');
   var $audioPlaceholder = $('#questionAudioPlaceholder');
   if(q.audio_path){
-    if($audio.attr('src') !== q.audio_path) $audio.attr('src', q.audio_path);
+    if($audio.attr('src') !== mediaUrl(q.audio_path)) $audio.attr('src', mediaUrl(q.audio_path));
     // Sur le display, jamais de piste visible ni de controle : juste un repere
     // neutre (numero de question) pendant que le son joue en arriere-plan.
     $audio.prop('hidden', APP_MODE === 'display');
@@ -1948,7 +1948,7 @@ function renderQuestionContent(state){
     $audioPlaceholder.prop('hidden', true);
   }
   if(q.video_path){
-    if($video.attr('src') !== q.video_path) $video.attr('src', q.video_path);
+    if($video.attr('src') !== mediaUrl(q.video_path)) $video.attr('src', mediaUrl(q.video_path));
     $video.prop('hidden', false);
   } else {
     if($video.attr('src')){ $video[0].pause(); $video.removeAttr('src'); $video[0].load(); }
@@ -2880,13 +2880,13 @@ function renderAttached(){
   if(!q){ $('#atAttached').html(''); return; }
   var items = [];
   q.images.forEach(function(u, i){
-    items.push('<div class="atAttached"><img src="' + escapeHtml(BUZZ_SERVER_URL + u) + '" alt="" class="atThumb"><span class="atGrow">Image ' + (i + 1) + '</span><button type="button" class="atX" data-rm="img" data-i="' + i + '" aria-label="Retirer l\'image ' + (i + 1) + '">✕</button></div>');
+    items.push('<div class="atAttached"><img src="' + escapeHtml(mediaUrl(u)) + '" alt="" class="atThumb"><span class="atGrow">Image ' + (i + 1) + '</span><button type="button" class="atX" data-rm="img" data-i="' + i + '" aria-label="Retirer l\'image ' + (i + 1) + '">✕</button></div>');
   });
   // Lecteurs integres : l'animateur ecoute / regarde le fichier sans quitter l'edition.
   if(q.audio_path) items.push('<div class="atAttached atMediaRow"><span class="atTag">Audio</span><span class="atGrow">' + escapeHtml(q.audio_path.split('/').pop()) + '</span><button type="button" class="atX" data-rm="audio" aria-label="Retirer l\'audio">✕</button>' +
-    '<audio class="atPlayer" controls preload="metadata" src="' + escapeHtml(BUZZ_SERVER_URL + q.audio_path) + '"></audio></div>');
+    '<audio class="atPlayer" controls preload="metadata" src="' + escapeHtml(mediaUrl(q.audio_path)) + '"></audio></div>');
   if(q.video_path) items.push('<div class="atAttached atMediaRow"><span class="atTag">Vidéo</span><span class="atGrow">' + escapeHtml(q.video_path.split('/').pop()) + '</span><button type="button" class="atX" data-rm="video" aria-label="Retirer la vidéo">✕</button>' +
-    '<video class="atPlayer atPlayerVideo" controls preload="metadata" playsinline src="' + escapeHtml(BUZZ_SERVER_URL + q.video_path) + '"></video></div>');
+    '<video class="atPlayer atPlayerVideo" controls preload="metadata" playsinline src="' + escapeHtml(mediaUrl(q.video_path)) + '"></video></div>');
   $('#atAttached').html(items.join(''));
   renderUrlPreview();
 }
@@ -4489,6 +4489,15 @@ function fxShowOverlay(p){
   setTimeout(function(){ $o.remove(); }, p.duration);
 }
 // Les medias d'effet sont servis par le serveur de jeu : l'ecran d'affichage peut etre heberge ailleurs (site statique), donc on vise toujours le serveur.
+// Adresse d'un media de question (image, audio, video) : /uploads/x (fichiers envoyes) ou medias/x, pictures/x (dossiers du
+// depot, servis sous /gestion/). Toujours derriere BUZZ_SERVER_URL, qui peut porter un prefixe (/quiz derriere la passerelle) :
+// ni concatenation brute (medias/x collee a l'hote), ni chemin absolu qui effacerait le prefixe. Meme regle que le telephone.
+function mediaUrl(p){
+  if(!p || /^(https?:|data:|blob:)/i.test(p)) return p;
+  var rel = String(p).replace(/^\/+/, '');
+  var base = BUZZ_SERVER_URL.replace(/\/+$/, '');
+  return base + '/' + (/^uploads\//.test(rel) ? rel : 'gestion/' + rel);
+}
 function fxAbsUrl(u){
   if(!u || /^(https?:|data:|blob:)/i.test(u)) return u;
   // BUZZ_SERVER_URL peut porter un prefixe (https://hote/quiz derriere la passerelle) : on le conserve, jamais new URL('/x', base) qui l'effacerait.
