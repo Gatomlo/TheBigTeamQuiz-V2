@@ -70,7 +70,7 @@ function create(deps) {
         text: q.text, images: (q.images ? JSON.parse(q.images) : []).map(mediaName),
         audio: q.audio_path ? mediaName(q.audio_path) : null, video: q.video_path ? mediaName(q.video_path) : null,
         qcm_options: q.qcm_options ? JSON.parse(q.qcm_options) : null, qcm_correct_index: q.qcm_correct_index,
-        host_note: q.host_note, hint: q.hint, teaser: q.teaser, media_url: q.media_url, media_start: q.media_start
+        host_note: q.host_note, hint: q.hint, teaser: q.teaser, difficulty: q.difficulty || null, media_url: q.media_url, media_start: q.media_start
       }))
     }));
     // Effets personnalises references par les regles des scenarios exportes (avec leurs medias).
@@ -90,7 +90,7 @@ function create(deps) {
         name: s.name, description: s.description || null, show_menu_on_display: !!s.show_menu_on_display, vote_settings: normalizeVoteSettings(s.vote_settings), fx_rules: scenarioFx[s.id],
         epreuves: linkRows[s.id].map((l) => ({
           name: l.epreuve_name, response_type_override: l.response_type_override, default_points_override: l.default_points_override,
-          mode_override: gm.sanitizeOverride(l.mode_override)
+          mode_override: gm.sanitizeOverride(l.mode_override), duration_override: l.duration_override || null, pick_count: l.pick_count || null
         }))
       }))
     };
@@ -174,10 +174,12 @@ function create(deps) {
         if (!q || typeof q !== 'object') return;
         const media = normalizeMedia(q.media_url, q.media_start);
         const opts2 = Array.isArray(q.qcm_options) ? q.qcm_options.map((x) => String(x).slice(0, 500)).slice(0, 12) : null;
-        insQ.run(id, i, str(q.text), JSON.stringify((Array.isArray(q.images) ? q.images : []).map(importMedia).filter(Boolean)),
+        const qid = insQ.run(id, i, str(q.text), JSON.stringify((Array.isArray(q.images) ? q.images : []).map(importMedia).filter(Boolean)),
           importMedia(q.audio || q.audio_path), importMedia(q.video || q.video_path),
           opts2 ? JSON.stringify(opts2) : null, Number.isInteger(q.qcm_correct_index) ? q.qcm_correct_index : null,
-          str(q.host_note), str(q.hint), media.url, media.start, str(q.teaser, 1000));
+          str(q.host_note), str(q.hint), media.url, media.start, str(q.teaser, 1000)).lastInsertRowid;
+        const dif = parseInt(q.difficulty, 10);
+        if (dif >= 1 && dif <= 3) db.prepare('UPDATE questions SET difficulty=? WHERE id=?').run(dif, qid);
       });
     };
 
@@ -248,8 +250,10 @@ function create(deps) {
           }
           links.forEach(({ id, l }, i) => {
             const ov = gm.sanitizeOverride(l.mode_override);
-            insLink.run(sid, id, i, TYPES.includes(l.response_type_override) ? l.response_type_override : null,
-              parseInt(l.default_points_override, 10) || null, ov ? JSON.stringify(ov) : null);
+            const lid = insLink.run(sid, id, i, TYPES.includes(l.response_type_override) ? l.response_type_override : null,
+              parseInt(l.default_points_override, 10) || null, ov ? JSON.stringify(ov) : null).lastInsertRowid;
+            const dur = parseInt(l.duration_override, 10), pick = parseInt(l.pick_count, 10);
+            db.prepare('UPDATE scenario_epreuves SET duration_override=?, pick_count=? WHERE id=?').run(dur > 0 ? Math.min(dur, 600) : null, pick > 0 ? Math.min(pick, 500) : null, lid);
           });
         }
         (replacing ? report.scenarios.replaced : report.scenarios.created).push(finalName);

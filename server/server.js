@@ -168,6 +168,9 @@ ensureColumn('scenarios', 'vote_settings', 'TEXT'); // JSON : reglages par defau
 ensureColumn('epreuves', 'mode_settings', 'TEXT'); // JSON : mode de jeu + modificateurs (voir gamemodes.js)
 ensureColumn('questions', 'teaser', 'TEXT'); // annonce du theme, montree avant la question (joker / pari)
 ensureColumn('scenario_epreuves', 'mode_override', 'TEXT'); // JSON partiel : surcharge des reglages de mode pour ce scenario
+ensureColumn('questions', 'difficulty', 'INTEGER'); // 1 facile, 2 moyen, 3 difficile (indicatif, animateur seulement)
+ensureColumn('scenario_epreuves', 'duration_override', 'INTEGER'); // duree prevue (minutes) propre a ce scenario
+ensureColumn('scenario_epreuves', 'pick_count', 'INTEGER'); // pioche : ne jouer que N questions tirees au hasard
 ensureColumn('games', 'epreuves_played', 'TEXT');
 ensureColumn('games', 'share_token', 'TEXT');
 
@@ -235,6 +238,10 @@ const insertQuestionStmt = db.prepare('INSERT INTO questions (epreuve_id, order_
 const updateQuestionStmt = db.prepare('UPDATE questions SET text=?, images=?, audio_path=?, video_path=?, qcm_options=?, qcm_correct_index=?, host_note=?, hint=?, media_url=?, media_start=?, teaser=? WHERE id=?');
 const updateQuestionOrderStmt = db.prepare('UPDATE questions SET order_index=? WHERE id=?');
 const getQuestionStmt = db.prepare('SELECT * FROM questions WHERE id=?');
+const setDifficultyStmt = db.prepare('UPDATE questions SET difficulty=? WHERE id=?');
+const cleanDifficulty = (v) => { const n = parseInt(v, 10); return n >= 1 && n <= 3 ? n : null; };
+const setLinkExtrasStmt = db.prepare('UPDATE scenario_epreuves SET duration_override=?, pick_count=? WHERE id=?');
+const cleanPosInt = (v, max) => { const n = parseInt(v, 10); return n > 0 ? Math.min(max, n) : null; };
 const deleteQuestionStmt = db.prepare('DELETE FROM questions WHERE id=?');
 
 function parseQuestionRow(q) {
@@ -354,6 +361,7 @@ app.post('/api/epreuves/:id/questions', (req, res) => {
     typeof qcm_correct_index === 'number' ? qcm_correct_index : null,
     host_note || null, hint || null, media.url, media.start, (teaser || '').trim() || null
   ).lastInsertRowid;
+  if (req.body && req.body.difficulty !== undefined) setDifficultyStmt.run(cleanDifficulty(req.body.difficulty), id);
   res.json({ id });
 });
 
@@ -367,6 +375,7 @@ app.put('/api/questions/:id', (req, res) => {
     host_note || null, hint || null, media.url, media.start, (teaser || '').trim() || null,
     req.params.id
   );
+  if (req.body && req.body.difficulty !== undefined) setDifficultyStmt.run(cleanDifficulty(req.body.difficulty), req.params.id);
   res.json({ ok: true });
 });
 
@@ -471,7 +480,8 @@ app.post('/api/scenarios', (req, res) => {
   if (!name) return res.status(400).json({ error: 'invalid' });
   const id = insertScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(vote_settings)), JSON.stringify(fxMod.normalizeRules(fx_rules)), cleanDescription(description)).lastInsertRowid;
   (epreuves || []).forEach((e, i) => {
-    insertScenarioEpreuveStmt.run(id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override));
+    const lid = insertScenarioEpreuveStmt.run(id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override)).lastInsertRowid;
+    setLinkExtrasStmt.run(cleanPosInt(e.duration_override, 600), cleanPosInt(e.pick_count, 500), lid);
   });
   res.json({ id });
 });
@@ -485,7 +495,8 @@ app.put('/api/scenarios/:id', (req, res) => {
   updateScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, voteJson, fxJson, description === undefined ? ((existing && existing.description) || null) : cleanDescription(description), req.params.id);
   deleteScenarioEpreuvesStmt.run(req.params.id);
   (epreuves || []).forEach((e, i) => {
-    insertScenarioEpreuveStmt.run(req.params.id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override));
+    const lid = insertScenarioEpreuveStmt.run(req.params.id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override)).lastInsertRowid;
+    setLinkExtrasStmt.run(cleanPosInt(e.duration_override, 600), cleanPosInt(e.pick_count, 500), lid);
   });
   res.json({ ok: true });
 });
@@ -1341,6 +1352,13 @@ function maybeAutoVote() {
   startVote({ count: settings.count, duration: settings.duration, live: settings.live, autoLaunch: settings.autoLaunch });
 }
 
+// Pioche : ne garde que N questions tirees au hasard (l'ordre d'origine est conserve entre elles).
+function pickQuestions(list, n) {
+  if (!n || n <= 0 || n >= list.length) return list;
+  const idx = list.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+  return idx.slice(0, n).sort((a, b) => a - b).map((i) => list[i]);
+}
 function loadScenarioIntoMemory(scenarioId) {
   const scenario = getScenarioStmt.get(scenarioId);
   if (!scenario) return null;
@@ -1356,7 +1374,7 @@ function loadScenarioIntoMemory(scenarioId) {
     host_note: link.epreuve_host_note,
     description: link.epreuve_description,
     mode_settings: gm.mergeModeSettings(link.epreuve_mode_settings, link.mode_override, link.response_type_override || link.epreuve_response_type),
-    questions: listQuestionsForEpreuveStmt.all(link.epreuve_id).map(parseQuestionRow)
+    questions: pickQuestions(listQuestionsForEpreuveStmt.all(link.epreuve_id).map(parseQuestionRow), link.pick_count)
   }));
   return { id: scenario.id, name: scenario.name, description: scenario.description || null, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: normalizeVoteSettings(scenario.vote_settings), fx: fxMod.normalizeRules(scenario.fx_rules), epreuves };
 }
