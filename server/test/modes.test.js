@@ -368,3 +368,16 @@ test('QCM : la bonne reponse n\'est revelee qu\'apres que tout le monde a repond
   const sp2 = await until(phone, (s) => s.game.current && s.game.current.answer, 'revelation manuelle');
   assert.equal(sp2.game.current.answer.text, 'c');
 });
+
+test('descriptif d\'epreuve : visible de l\'animateur et des listes du scenario, jamais du display ni des telephones', async () => {
+  const { epId } = await setup({ mode_settings: { mode: 'classic' }, questions: [qcm('QD')] });
+  await api('PUT', `/api/epreuves/${epId}`, { name: 'Ep', response_type: 'qcm', description: 'Descriptif secret' });
+  ctl.emit('launch-scenario', (await api('GET', '/api/scenarios')).slice(-1)[0].id); // recharge le scenario : le descriptif est relu
+  const sc = await until(ctl, (s) => s.game.epreuves.some((e) => e.description === 'Descriptif secret'), 'descriptif dans la liste');
+  assert.ok(sc.game.epreuves[0].description);
+  ctl.emit('launch-epreuve', epId); ctl.emit('start-epreuve');
+  const c = await until(ctl, (s) => s.game.epreuveStarted && s.game.current, 'epreuve');
+  assert.equal(c.game.current.epreuveDescription, 'Descriptif secret');
+  const p = await until(phone, (s) => s.game.epreuveStarted && s.game.current, 'epreuve tel');
+  assert.equal(p.game.current.epreuveDescription, null);
+});

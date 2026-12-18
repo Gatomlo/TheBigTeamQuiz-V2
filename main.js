@@ -1314,7 +1314,7 @@ function renderVoteControl(state){
       var voters = Object.keys(vote.votes || {}).filter(function(team){ return vote.votes[team] === id; });
       var isWinner = !isOpen && vote.winnerId === id;
       optionsHtml += '<div class="voteOpt' + (isWinner ? ' isWinner' : '') + '">' +
-        '<div class="voteOptHead"><span class="voteOptName">' + categoryIcon(ep.category) + ' ' + escapeHtml(ep.name) + '</span>' +
+        '<div class="voteOptHead"><span class="voteOptName" title="' + escapeHtml(ep.description || '') + '">' + categoryIcon(ep.category) + ' ' + escapeHtml(ep.name) + '</span>' +
         '<span class="voteOptCount">' + count + '</span>' +
         (!isOpen && !isWinner ? '<button type="button" class="reveal" data-vote-pick="' + escapeHtml(id) + '">Choisir</button>' : '') +
         (isWinner ? '<span class="voteOptCrown">' + ic('check') + 'Gagnante</span>' : '') + '</div>' +
@@ -1368,7 +1368,8 @@ function openVoteSetup(){
   (game.epreuves || []).forEach(function(ep){
     var isPlayed = played.indexOf(ep.id) !== -1;
     html += '<label class="voteSetupRow"><input type="checkbox" class="form-check-input" value="' + escapeHtml(ep.id) + '"' + (isPlayed ? '' : ' checked') + '> ' +
-      categoryIcon(ep.category) + ' ' + escapeHtml(ep.name) + (isPlayed ? ' <span class="text-muted">(déjà jouée)</span>' : '') + '</label>';
+      categoryIcon(ep.category) + ' ' + escapeHtml(ep.name) + (isPlayed ? ' <span class="text-muted">(déjà jouée)</span>' : '') +
+      (ep.description ? '<small class="voteSetupDesc d-block text-muted">' + escapeHtml(ep.description) + '</small>' : '') + '</label>';
   });
   $('#voteSetupEpreuves').html(html);
   $('#voteSetupCount').val(String(settings.count || 0));
@@ -1873,6 +1874,7 @@ function renderQuestionContent(state){
 
   var q = game.current.question;
   $('#questionEpreuveName').text(game.current.epreuveName);
+  $('#questionEpreuveDesc').text(game.current.epreuveDescription || '').prop('hidden', APP_MODE !== 'control' || !game.current.epreuveDescription);
   // Notes reservees a l'animateur (consigne d'epreuve + reponse/anecdote de la
   // question) : jamais affichees sur le display, meme si elles transitent dans
   // le meme etat (voir renderAnswersReceived plus bas pour la meme logique).
@@ -2544,6 +2546,7 @@ function renderEpreuveHeader(){
   var e = curEpreuve(); if(!e) return;
   var miss = missingAnswers(e);
   $('#atEpTitle').text(e.name || 'Sans nom');
+  $('#atEpDesc').text(e.description || '').prop('hidden', !e.description);
   $('#atEpTags').html(
     '<span class="atTag"><span class="atDot c-' + normCategory(e.category) + '"></span>' + CATEGORY_LABELS[normCategory(e.category)] + '</span>' +
     '<span class="atTag at-' + e.response_type + '">' + RESPONSE_LABELS[e.response_type] + '</span>' +
@@ -2940,7 +2943,7 @@ function renderPreview(){
   }
   if(atPreviewMode === 'display') html = '<div class="atPvQ">' + text + '</div>' + (q.media_url ? '<div class="atPvLock">♪ Musique en cours (cachée)</div>' : '') + media + opts;
   if(atPreviewMode === 'phone') html = '<div class="atPvLock">' + escapeHtml(e.name) + '</div><div class="atPvSmall">' + text + '</div>' + (opts || (e.response_type === 'buzzer' ? '<div class="atPvBuzz">BUZZ !</div>' : '<div class="atPvOpt">Votre réponse…</div>'));
-  if(atPreviewMode === 'host') html = '<div class="atPvLock">Vue animateur</div><div class="atPvSmall">' + text + '</div>' + opts +
+  if(atPreviewMode === 'host') html = '<div class="atPvLock">Vue animateur</div>' + (e.description ? '<div class="atPvSmall"><i>' + escapeHtml(e.description) + '</i></div>' : '') + '<div class="atPvSmall">' + text + '</div>' + opts +
     '<div class="atPvOpt atPvAns"><b>Réponse :</b> ' + (qHasAnswer(e, q) ? escapeHtml((q.host_note || '').trim() || (q.qcm_options || [])[q.qcm_correct_index] || '') : '<i>à renseigner</i>') + '</div>';
   $pv.html(html);
 }
@@ -3212,7 +3215,7 @@ function renderScenarioSteps(){
     }
     return '<li class="atStep" draggable="true" data-index="' + i + '">' +
       '<span class="atStepNo">' + (i + 1) + '</span><span class="atGrip" title="Glisser pour réordonner">⋮⋮</span>' +
-      '<div class="atGrow"><div class="atStepName">' + categoryIcon(e.category) + ' ' + escapeHtml(e.name) + '</div>' +
+      '<div class="atGrow"><div class="atStepName">' + categoryIcon(e.category) + ' ' + escapeHtml(e.name) + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') +
       '<div class="atStepMeta">' + RESPONSE_LABELS[step.response_type_override || e.response_type] + ' · ' + plural(e.questions.length, 'question') + ' · ~' + Math.max(1, Math.round(estimateMinutes(e))) + ' min' +
       (miss ? ' · <span class="atWarnText">' + plural(miss, 'sans réponse', 'sans réponse') + '</span>' : '') +
       (modeIsActive(eff) ? '<br><span class="atStepMode' + (step.mode_override ? ' atOver' : '') + '">🎮 ' + escapeHtml(modeSummary(eff)) + (step.mode_override ? ' (modifié pour ce scénario)' : '') + '</span>' : '') + '</div></div>' +

@@ -1318,6 +1318,7 @@ function currentQuestionInfo() {
   if (!question) return null;
   return {
     epreuveName: epreuve.name,
+    epreuveDescription: epreuve.description || null,
     responseType: epreuve.response_type,
     defaultPoints: epreuve.default_points,
     timerEnabled: epreuve.timer_enabled,
@@ -1752,6 +1753,7 @@ function currentForClient(includeSecret, forDisplay) {
       ? { id: pub.id, order_index: pub.order_index, teaser: pub.teaser, text: null, images: [], audio_path: null, video_path: null, qcm_options: null, media_url: null, media_start: null }
       : pub;
     rest.hostNote = null;
+    rest.epreuveDescription = null; // descriptif de l'epreuve : animateur seulement
   }
   // Bonne reponse (QCM) : seulement une fois revelee ; la note de l'animateur (anecdote) ne va qu'au display.
   const rq = game.q;
