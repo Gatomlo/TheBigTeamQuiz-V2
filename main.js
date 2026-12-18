@@ -2274,6 +2274,17 @@ let currentEpreuves = [];
 let currentQuestionId = null;
 var atCat = 'all';
 var atOnlyIncomplete = false;
+var atPlayedAt = {};   // nom d'epreuve -> derniere partie (ms)
+function lastPlayed(name){ var t = atPlayedAt[name]; return t ? new Date(t).toLocaleDateString('fr-BE', { day: 'numeric', month: 'short', year: 'numeric' }) : ''; }
+function loadPlayHistory(){
+  return fetch(BUZZ_SERVER_URL + '/api/games').then(function(r){ return r.json(); }).then(function(games){
+    atPlayedAt = {};
+    (games || []).forEach(function(g){
+      (g.epreuves_played || []).forEach(function(n){ var name = typeof n === 'string' ? n : (n && n.name); if(name && (!atPlayedAt[name] || (g.started_at || 0) > atPlayedAt[name])) atPlayedAt[name] = g.started_at || 0; });
+    });
+  }).catch(function(){ atPlayedAt = {}; });
+}
+var atEpSort = '';
 function completionRing(e, miss){
   var n = e.questions.length; if(!n) return '<span class="atRing atRingEmpty" title="Aucune question">–</span>';
   var pct = Math.round((n - miss) * 100 / n);
@@ -2507,6 +2518,16 @@ function renderEpreuvesList(){
     return (atCat === 'all' || normCategory(e.category) === atCat) && e.name.toLowerCase().indexOf(query) !== -1 &&
       (!atOnlyIncomplete || missingAnswers(e) > 0);
   });
+  if(atEpSort){
+    var played = function(e){ return atPlayedAt[e.name] || 0; };
+    filtered = filtered.slice().sort(function(a, b){
+      if(atEpSort === 'name') return a.name.localeCompare(b.name, 'fr');
+      if(atEpSort === 'todo') return missingAnswers(b) - missingAnswers(a);
+      if(atEpSort === 'recent') return played(b) - played(a);
+      if(atEpSort === 'never') return played(a) - played(b);
+      return 0;
+    });
+  }
   if(!filtered.length){
     $list.html('<li class="atNone">Aucune épreuve ne correspond.</li>');
     return;
@@ -2515,7 +2536,7 @@ function renderEpreuvesList(){
     var miss = missingAnswers(e);
     return '<li tabindex="0" data-id="' + e.id + '"' + (e.id === currentEpreuveId ? ' aria-current="true"' : '') + '>' +
       '<span class="atDot c-' + normCategory(e.category) + '"></span>' +
-      '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + (modeIsActive(e.mode_settings) ? ' · 🎮 ' + escapeHtml(modeSummary(e.mode_settings)) : '') + (scenariosUsing(e.id).length ? ' · dans ' + plural(scenariosUsing(e.id).length, 'scénario') : '') + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
+      '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + (modeIsActive(e.mode_settings) ? ' · 🎮 ' + escapeHtml(modeSummary(e.mode_settings)) : '') + (scenariosUsing(e.id).length ? ' · dans ' + plural(scenariosUsing(e.id).length, 'scénario') : '') + (lastPlayed(e.name) ? ' · joué le ' + lastPlayed(e.name) : (Object.keys(atPlayedAt).length ? ' · jamais jouée' : '')) + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
       '<span class="atCnt">' + completionRing(e, miss) + '<span>' + e.questions.length + ' q.</span></span></li>';
   }).join(''));
 }
@@ -2526,6 +2547,7 @@ $('#epreuvesList').on('click keydown', 'li[data-id]', function(ev){
   atFlush().then(function(){ selectEpreuve(id); });
 });
 $('#epreuveSearchInput').on('input', renderEpreuvesList);
+$('#atEpSort').on('change', function(){ atEpSort = $(this).val(); renderEpreuvesList(); });
 $('#atOnlyIncomplete').on('change', function(){ atOnlyIncomplete = this.checked; renderEpreuvesList(); });
 $('#atCatFilter').on('click', '.atChip', function(){
   atCat = $(this).attr('data-c');
@@ -2571,7 +2593,9 @@ function renderEpreuveHeader(){
     '<span class="atTag">' + (e.timer_enabled ? e.timer_seconds + ' s' : 'sans limite') + '</span>' +
     (modeIsActive(e.mode_settings) ? '<span class="atTag atMode">🎮 ' + escapeHtml(modeSummary(e.mode_settings)) + '</span>' : '') +
     (modeNeedsAnnounce(e.mode_settings) && missingTeasers(e) ? '<span class="atTag atWarn">' + plural(missingTeasers(e), 'annonce manquante', 'annonces manquantes') + '</span>' : '') +
-    (miss ? '<span class="atTag atWarn">' + plural(miss, 'réponse manquante', 'réponses manquantes') + '</span>' : ''));
+    (miss ? '<span class="atTag atWarn">' + plural(miss, 'réponse manquante', 'réponses manquantes') + '</span>' : '') +
+    (Object.keys(duplicateQuestions(e)).length ? '<span class="atTag atWarn">⚠ doublons possibles</span>' : '') +
+    (lastPlayed(e.name) ? '<span class="atTag">joué le ' + lastPlayed(e.name) + '</span>' : ''));
 }
 function atAutoGrow(t){ if(!t) return; t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight) + 'px'; }
 $('#atEpDescEdit').on('input', function(){
@@ -2627,6 +2651,22 @@ $('#newEpreuveButton').on('click', function(){
   });
 });
 
+var EPREUVE_TEMPLATES = {
+  blindtest: { name: 'Nouveau blind test', response_type: 'buzzer', category: 'musique', default_points: 10, timer_enabled: true, timer_seconds: 30, description: 'Blind test : écoutez l\'extrait et trouvez artiste et titre. Glissez vos fichiers audio ou collez des liens YouTube / Spotify.' },
+  image: { name: 'Nouvelle image à deviner', response_type: 'buzzer', category: 'cinema', default_points: 10, timer_enabled: true, timer_seconds: 30, description: 'Une image par question : glissez-les sur la liste pour créer une question par image.' },
+  whosaid: { name: 'Qui l\'a dit ?', response_type: 'direct', category: 'culture_g', default_points: 10, timer_enabled: false, timer_seconds: 30, description: 'Une citation par question, les équipes répondent avec le nom de l\'auteur ou du personnage.' },
+  qcm: { name: 'Nouveau quiz QCM', response_type: 'qcm', category: 'culture_g', default_points: 10, timer_enabled: true, timer_seconds: 20, description: 'Questions à choix multiples, la correction est automatique.' }
+};
+$('#atelierModal').on('click', '[data-template]', function(){
+  var tpl = EPREUVE_TEMPLATES[$(this).attr('data-template')]; if(!tpl) return;
+  atFlush().then(function(){ return atApi('POST', '/api/epreuves', tpl); }).then(function(res){
+    return loadEpreuves().then(function(){
+      atCat = 'all'; $('#atCatFilter .atChip').attr('aria-pressed', 'false').first().attr('aria-pressed', 'true'); $('#epreuveSearchInput').val('');
+      selectEpreuve(res.id); $('#epreuveForm').prop('hidden', false); $('#atToggleSettings').attr('aria-expanded', 'true');
+      $('#epreuveNameInput').trigger('focus').trigger('select');
+    });
+  });
+});
 $('#deleteEpreuveButton').on('click', function(){
   var e = curEpreuve(); if(!e) return;
   var used = scenariosUsing(e.id);
@@ -2659,6 +2699,19 @@ $('#duplicateEpreuveButton').on('click', function(){
 
 // ---- Liste des questions ----
 var atQSearch = '';
+function normKey(t){ return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); }
+// Questions en doublon dans une epreuve : meme texte, ou meme reponse, ou meme fichier audio.
+function duplicateQuestions(e){
+  var seen = {}, out = {};
+  e.questions.forEach(function(q){
+    var keys = [];
+    if(normKey(q.text).length > 3) keys.push('t:' + normKey(q.text));
+    if(normKey(q.host_note).length > 2) keys.push('a:' + normKey(q.host_note));
+    if(q.audio_path) keys.push('f:' + q.audio_path);
+    keys.forEach(function(k){ if(seen[k]){ out[q.id] = true; out[seen[k]] = true; } else seen[k] = q.id; });
+  });
+  return out;
+}
 var atDurations = {};
 function qMediaPath(q){ return q.audio_path || q.video_path || ''; }
 function fmtDur(sec){ sec = Math.round(sec); return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2); }
@@ -2680,11 +2733,14 @@ function renderQuestionsList(){
     return;
   }
   var needle = atQSearch.trim().toLowerCase();
+  var dups = duplicateQuestions(e);
   var rows = e.questions.map(function(q, i){
     var ans = (q.host_note || '').trim() || (q.qcm_options || [])[q.qcm_correct_index] || '';
     return { q: q, i: i, ans: ans };
   }).filter(function(r){
     if(atQFilter === 'missing' && qHasAnswer(e, r.q)) return false;
+    if(/^d[123]$/.test(atQFilter) && String(r.q.difficulty || '') !== atQFilter.slice(1)) return false;
+    if(atQFilter === 'dup' && !dups[r.q.id]) return false;
     if(!needle) return true;
     return (r.q.text + ' ' + r.ans + ' ' + (r.q.teaser || '') + ' ' + (r.q.audio_path || '')).toLowerCase().indexOf(needle) !== -1;
   });
@@ -2694,7 +2750,9 @@ function renderQuestionsList(){
     var path = qMediaPath(q);
     var answerLine = hasAnswer ? 'Réponse : ' + escapeHtml(r.ans) : 'Réponse manquante';
     var label = (q.text || (hasAnswer && path ? r.ans : '')) ? (q.text || r.ans) : questionLabel(q, i);
-    var tags = (modeNeedsAnnounce(e.mode_settings) && !(q.teaser || '').trim() ? '<span class="atTag atWarn" title="Joker / pari : cette question n\'a pas d\'annonce">⚠ annonce</span>' : '') +
+    var tags = (q.difficulty ? '<span title="Difficulté">' + ['', '🟢', '🟡', '🔴'][q.difficulty] + '</span>' : '') +
+      (dups[q.id] ? '<span class="atTag atWarn" title="Même question ou même réponse qu\'une autre question de l\'épreuve">⚠ doublon</span>' : '') +
+      (modeNeedsAnnounce(e.mode_settings) && !(q.teaser || '').trim() ? '<span class="atTag atWarn" title="Joker / pari : cette question n\'a pas d\'annonce">⚠ annonce</span>' : '') +
       (q.media_url ? '<span class="atTag">♪ lien</span>' : '') +
       (q.video_path ? '<span class="atTag">vidéo</span>' : '') +
       (q.images.length ? '<span class="atTag">' + plural(q.images.length, 'image') + '</span>' : '');
@@ -2934,7 +2992,7 @@ $('#atQuickInput').on('paste', function(ev){
 });
 function addQuestionsFromImages(files){
   atStatus('Envoi des images…');
-  Promise.all(files.map(uploadFile)).then(function(urls){
+  Promise.all(files.map(function(f){ return shrinkImage(f).then(uploadFile); })).then(function(urls){
     return addQuestions(urls.map(function(u){ return { text: '', images: [u] }; }));
   }).catch(function(){ showToast('Envoi des images impossible.', 'error'); });
 }
@@ -2943,7 +3001,7 @@ function addQuestionsFromImages(files){
 function questionPayload(e, q){
   var payload = {
     text: q.text || '', images: q.images || [], audio_path: q.audio_path || null, video_path: q.video_path || null,
-    media_url: q.media_url || '', media_start: q.media_start || '', host_note: q.host_note || '', hint: q.hint || '', teaser: q.teaser || ''
+    media_url: q.media_url || '', media_start: q.media_start || '', host_note: q.host_note || '', hint: q.hint || '', teaser: q.teaser || '', difficulty: q.difficulty || null
   };
   if(e.response_type === 'qcm'){
     var opts = q.qcm_options || [];
@@ -2990,6 +3048,7 @@ function renderQuestionEditor(){
   $('#questionMediaUrlInput').val(q.media_url || '');
   $('#questionMediaStartInput').val(q.media_start || '');
   $('#questionHintInput').val(q.hint || '');
+  $('#questionDifficultyInput').val(q.difficulty ? String(q.difficulty) : '');
   $('#questionTeaserInput').val(q.teaser || '');
   $('#questionTeaserBlock').toggleClass('atNeeded', modeNeedsAnnounce(e.mode_settings));
   var isQcm = e.response_type === 'qcm';
@@ -3039,6 +3098,7 @@ $('#questionTeaserInput').on('input', function(){
   var q = curQuestion(); if(!q) return; q.teaser = $(this).val();
   saveQuestionLater(); renderQuestionsList(); renderEpreuveHeader(); renderPreview();
 });
+$('#questionDifficultyInput').on('change', function(){ var q = curQuestion(); if(!q) return; q.difficulty = parseInt($(this).val(), 10) || null; saveQuestionLater(); renderQuestionsList(); });
 $('#questionHintInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.hint = $(this).val(); saveQuestionLater(); });
 $('#questionMediaUrlInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_url = $(this).val().trim(); saveQuestionLater(); renderPreview(); renderUrlPreview(); });
 $('#questionMediaStartInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_start = parseInt($(this).val(), 10) || null; saveQuestionLater(); });
@@ -3083,12 +3143,31 @@ $('#atAttached').on('click', '[data-rm]', function(){
   if(kind === 'video') q.video_path = null;
   renderAttached(); renderPreview(); renderQuestionsList(); saveQuestionLater();
 });
+// Reduit les grosses images avant envoi (plus de 1600 px ou plus de 1,5 Mo) : JPEG qualite 0,85.
+function shrinkImage(file){
+  if(!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 1.5 * 1048576) return Promise.resolve(file);
+  return new Promise(function(resolve){
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function(){
+      URL.revokeObjectURL(url);
+      var scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+      var c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      var ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(function(blob){
+        if(!blob || blob.size >= file.size) return resolve(file);
+        resolve(new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }));
+      }, 'image/jpeg', 0.85);
+    };
+    img.onerror = function(){ URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
 function attachFiles(files){
   var q = curQuestion(); if(!q) return;
   files = Array.from(files || []);
   if(!files.length) return;
   atStatus('Envoi du fichier…');
-  Promise.all(files.map(function(f){ return uploadFile(f).then(function(url){ return { f: f, url: url }; }); })).then(function(results){
+  Promise.all(files.map(function(f0){ return shrinkImage(f0).then(function(f){ return uploadFile(f).then(function(url){ return { f: f, url: url }; }); }); })).then(function(results){
     results.forEach(function(r){
       if(/^image\//.test(r.f.type)) q.images.push(r.url);
       else if(/^audio\//.test(r.f.type)) q.audio_path = r.url;
@@ -3286,9 +3365,13 @@ function curScenario(){ return currentScenarios.find(function(s){ return s.id ==
 function epreuveById(id){ return currentEpreuves.find(function(e){ return e.id === id; }) || null; }
 
 // Duree estimee d'une epreuve : temps de reponse (ou 30 s) + 25 s de lecture/correction par question.
-function estimateMinutes(e){
-  return e.questions.length * ((e.timer_enabled ? e.timer_seconds : 30) + 25) / 60;
+function estimateMinutes(e, step){
+  if(step && step.duration_override) return step.duration_override;
+  var n = e.questions.length;
+  if(step && step.pick_count > 0) n = Math.min(n, step.pick_count);
+  return n * ((e.timer_enabled ? e.timer_seconds : 30) + 25) / 60;
 }
+function stepQuestionCount(e, step){ return step && step.pick_count > 0 ? Math.min(e.questions.length, step.pick_count) : e.questions.length; }
 function stepPoints(step, e){
   return (typeof step.default_points_override === 'number' && step.default_points_override) ? step.default_points_override : e.default_points;
 }
@@ -3327,7 +3410,7 @@ function selectScenario(id){
   fillScenarioVoteForm(scenario.vote_settings);
   fillScenarioFxForm(scenario.fx_rules);
   chosenEpreuvesForScenario = scenario.epreuves.map(function(se){
-    return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override, mode_override: se.mode_override || null };
+    return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override, mode_override: se.mode_override || null, duration_override: se.duration_override || null, pick_count: se.pick_count || null };
   });
   renderScenarioView();
 }
@@ -3416,9 +3499,11 @@ function renderScenarioSteps(){
     return '<li class="atStep" draggable="true" data-index="' + i + '">' +
       '<span class="atStepNo">' + (i + 1) + '</span><span class="atGrip" title="Glisser pour réordonner">⋮⋮</span>' +
       '<div class="atGrow"><div class="atStepName">' + categoryIcon(e.category) + ' ' + escapeHtml(e.name) + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') +
-      '<div class="atStepMeta">' + RESPONSE_LABELS[step.response_type_override || e.response_type] + ' · ' + plural(e.questions.length, 'question') + ' · ~' + Math.max(1, Math.round(estimateMinutes(e))) + ' min' +
+      '<div class="atStepMeta">' + RESPONSE_LABELS[step.response_type_override || e.response_type] + ' · ' + (step.pick_count > 0 && step.pick_count < e.questions.length ? '🎲 ' + step.pick_count + ' tirées au hasard parmi ' + e.questions.length : plural(e.questions.length, 'question')) + ' · ~' + Math.max(1, Math.round(estimateMinutes(e, step))) + ' min' + (step.duration_override ? ' (fixé)' : '') +
       (miss ? ' · <span class="atWarnText">' + plural(miss, 'sans réponse', 'sans réponse') + '</span>' : '') +
       (modeIsActive(eff) ? '<br><span class="atStepMode' + (step.mode_override ? ' atOver' : '') + '">🎮 ' + escapeHtml(modeSummary(eff)) + (step.mode_override ? ' (modifié pour ce scénario)' : '') + '</span>' : '') + '</div></div>' +
+ '<label class="atStepPts" title="Durée prévue dans ce scénario (minutes). Vide = estimation automatique.">min <input type="number" min="1" max="600" class="form-control form-control-sm" value="' + (step.duration_override || '') + '" placeholder="' + Math.max(1, Math.round(estimateMinutes(e, { pick_count: step.pick_count }))) + '" data-dur aria-label="Durée prévue en minutes"></label>' +
+      '<label class="atStepPts" title="Pioche : ne jouer que N questions tirées au hasard à chaque partie. Vide = toutes.">🎲 <input type="number" min="1" max="500" class="form-control form-control-sm" value="' + (step.pick_count || '') + '" placeholder="tout" data-pick aria-label="Nombre de questions tirées au hasard"></label>' +
       '<label class="atStepPts">pts <input type="number" min="1" class="form-control form-control-sm" value="' + stepPoints(step, e) + '" data-pts aria-label="Points par question"></label>' +
       '<span class="atActs"><button type="button" data-modes aria-label="Mode de jeu" title="Mode de jeu pour ce scénario" aria-expanded="' + (step._modesOpen ? 'true' : 'false') + '">🎮</button><button type="button" data-up aria-label="Monter">↑</button><button type="button" data-down aria-label="Descendre">↓</button><button type="button" data-rm aria-label="Retirer du scénario">✕</button></span></li>' +
       (step._modesOpen ? '<li class="atStepModes" data-index="' + i + '"><div class="atHelp">Réglages de « ' + escapeHtml(e.name) + ' » <b>pour ce scénario uniquement</b> (l\'épreuve elle-même n\'est pas modifiée).</div>' + modeFormHtml() +
@@ -3461,6 +3546,14 @@ $('#atScOrder').on('click', '[data-down]', function(){
 $('#atScOrder').on('click', '[data-rm]', function(){
   chosenEpreuvesForScenario.splice(stepIndex(this), 1); onScenarioChanged();
 });
+$('#atScOrder').on('change', '[data-dur]', function(){
+  var step = chosenEpreuvesForScenario[stepIndex(this)]; if(!step) return;
+  step.duration_override = parseInt($(this).val(), 10) > 0 ? parseInt($(this).val(), 10) : null; onScenarioChanged();
+});
+$('#atScOrder').on('change', '[data-pick]', function(){
+  var step = chosenEpreuvesForScenario[stepIndex(this)]; if(!step) return;
+  step.pick_count = parseInt($(this).val(), 10) > 0 ? parseInt($(this).val(), 10) : null; onScenarioChanged();
+});
 $('#atScOrder').on('change', '[data-pts]', function(){
   var step = chosenEpreuvesForScenario[stepIndex(this)], e = step && epreuveById(step.epreuve_id);
   if(!e) return;
@@ -3502,9 +3595,9 @@ function scenariosUsing(epreuveId){
 function scenarioReadiness(steps0, fx){
   var steps = steps0.map(function(s){ return { step: s, e: epreuveById(s.epreuve_id) }; }).filter(function(x){ return x.e; });
   var r = { steps: steps, issues: [], oks: [] };
-  r.minutes = steps.reduce(function(sum, x){ return sum + estimateMinutes(x.e); }, 0);
-  r.questions = steps.reduce(function(sum, x){ return sum + x.e.questions.length; }, 0);
-  r.points = steps.reduce(function(sum, x){ return sum + x.e.questions.length * stepPoints(x.step, x.e); }, 0);
+  r.minutes = steps.reduce(function(sum, x){ return sum + estimateMinutes(x.e, x.step); }, 0);
+  r.questions = steps.reduce(function(sum, x){ return sum + stepQuestionCount(x.e, x.step); }, 0);
+  r.points = steps.reduce(function(sum, x){ return sum + stepQuestionCount(x.e, x.step) * stepPoints(x.step, x.e); }, 0);
   var bad = function(text, fix){ r.issues.push({ text: text, fix: fix || null }); };
   if(!steps.length){ bad('Le scénario est vide'); return r; }
   var missEps = steps.filter(function(x){ return missingAnswers(x.e) > 0; });
@@ -3543,7 +3636,7 @@ function renderScenarioSummary(){
   // Frise proportionnelle des durees
   var $tl = $('#atScTimeline').empty(), legend = [];
   r.steps.forEach(function(x, i){
-    var m = Math.max(0.5, estimateMinutes(x.e));
+    var m = Math.max(0.5, estimateMinutes(x.e, x.step));
     $tl.append($('<div></div>').css({ flex: m + ' 1 0', background: TL_COLORS[i % TL_COLORS.length] }).attr('title', x.e.name + ' · ~' + Math.round(m) + ' min').text(m / r.minutes > 0.07 ? x.e.name : ''));
   });
   $('#atScTimelineLegend').text(r.steps.length ? 'Durée estimée : ' + fmtHM(r.minutes) + ' (temps de réponse + 25 s de lecture par question)' : '');
@@ -3595,7 +3688,7 @@ function scenarioPayload(){
     vote_settings: readScenarioVoteForm(),
     fx_rules: readScenarioFxForm(),
     epreuves: chosenEpreuvesForScenario.map(function(s){
-      return { epreuve_id: s.epreuve_id, response_type_override: s.response_type_override, default_points_override: s.default_points_override, mode_override: s.mode_override || null };
+      return { epreuve_id: s.epreuve_id, response_type_override: s.response_type_override, default_points_override: s.default_points_override, mode_override: s.mode_override || null, duration_override: s.duration_override || null, pick_count: s.pick_count || null };
     }) };
 }
 function onScenarioChanged(){
@@ -3687,7 +3780,7 @@ $('.atTab').on('click', function(){
   atFlush().then(function(){ atShowTab(tab); });
 });
 function openAtelier(tab){
-  Promise.all([loadEpreuves(), loadScenariosForAtelier(), loadFxCatalog()]).then(function(){
+  Promise.all([loadEpreuves(), loadScenariosForAtelier(), loadFxCatalog(), loadPlayHistory()]).then(function(){
     selectEpreuve(curEpreuve() ? currentEpreuveId : (currentEpreuves.length ? currentEpreuves[0].id : null));
     selectScenario(curScenario() ? currentScenarioId : (currentScenarios.length ? currentScenarios[0].id : null));
     atShowTab(tab);

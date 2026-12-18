@@ -661,6 +661,10 @@
                     <div class="atMenu"><button type="button" class="atBtn atPri atSm" data-menu aria-haspopup="true" aria-expanded="false">+ Nouvelle ▾</button>
                       <div class="atMenuList" hidden role="menu">
                         <button type="button" id="newEpreuveButton" role="menuitem">Épreuve vide</button>
+                        <button type="button" data-template="blindtest" role="menuitem">Modèle : Blind test (buzzer)</button>
+                        <button type="button" data-template="image" role="menuitem">Modèle : Image à deviner</button>
+                        <button type="button" data-template="whosaid" role="menuitem">Modèle : Qui l'a dit ?</button>
+                        <button type="button" data-template="qcm" role="menuitem">Modèle : Quiz QCM</button>
                         <button type="button" id="togglePlaylistImportButton" role="menuitem">Depuis une playlist YouTube / Spotify…</button>
                         <button type="button" id="atImportButton" role="menuitem">Depuis une archive (.zip / .json)…</button>
                       </div></div>
@@ -680,7 +684,8 @@
                     <button type="button" class="atChip" aria-pressed="false" data-c="culture_e">Culture E</button>
                   </div>
                 </div>
-                <div class="atPad atFilterRow"><label class="atCheck"><input type="checkbox" id="atOnlyIncomplete"> À compléter seulement</label></div>
+                <div class="atPad atFilterRow"><label class="atCheck"><input type="checkbox" id="atOnlyIncomplete"> À compléter seulement</label>
+                  <select id="atEpSort" class="form-select form-select-sm" aria-label="Trier les épreuves"><option value="">Tri : ordre de création</option><option value="name">Tri : nom</option><option value="todo">Tri : à compléter d'abord</option><option value="recent">Tri : jouées récemment</option><option value="never">Tri : jamais jouées d'abord</option></select></div>
                 <div class="atPad"><div id="playlistImportBlock" class="atImport" hidden>
                     <input type="url" class="form-control form-control-sm" id="playlistUrlInput" placeholder="Lien de playlist YouTube ou Spotify">
                     <input type="text" class="form-control form-control-sm" id="playlistNameInput" placeholder="Nom de l'épreuve (optionnel)">
@@ -760,6 +765,10 @@
                   <div class="atChips" id="atQFilter">
                     <button type="button" class="atChip" aria-pressed="true" data-f="all">Toutes</button>
                     <button type="button" class="atChip" aria-pressed="false" data-f="missing">Réponse manquante</button>
+                    <button type="button" class="atChip" aria-pressed="false" data-f="d1">🟢</button>
+                    <button type="button" class="atChip" aria-pressed="false" data-f="d2">🟡</button>
+                    <button type="button" class="atChip" aria-pressed="false" data-f="d3">🔴</button>
+                    <button type="button" class="atChip" aria-pressed="false" data-f="dup">Doublons</button>
                   </div>
                 </div>
                 <div id="questionsList" role="list"></div>
@@ -809,6 +818,8 @@
                   <div id="atAttached"></div>
                   <div id="atUrlPreview" class="atUrlPreview" hidden></div>
 
+                  <label class="atLbl" for="questionDifficultyInput">Difficulté <small>(indicatif, animateur uniquement)</small></label>
+                  <select class="form-select form-select-sm" id="questionDifficultyInput"><option value="">Non précisée</option><option value="1">🟢 Facile</option><option value="2">🟡 Moyenne</option><option value="3">🔴 Difficile</option></select>
                   <label class="atLbl" for="questionHintInput">Indice / anecdote <small>(optionnel, animateur uniquement)</small></label>
                   <textarea class="form-control form-control-sm" id="questionHintInput" rows="2"></textarea>
 
