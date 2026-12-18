@@ -1988,3 +1988,6 @@ body.fxShake{ animation:fxShakeAnim .5s linear 3; }
 .fxGrip{ cursor:grab; opacity:.55; } .fxLibList li.dragging{ opacity:.4; } .fxLibList li.fxEmpty{ cursor:default; opacity:.6; }
 @media (max-width:800px){ #fxLibraryModal .fxLibLayout{ grid-template-columns:1fr; grid-auto-rows:minmax(0,auto); overflow:auto; } #fxLibraryModal .fxLibSide{ border-right:0; } }
 .fxOverlay:has(.fxCaptionBig) .fxMediaEl{ max-height:62vh; }
+
+#atelierModal .atFilters{display:grid;grid-template-columns:1fr 1fr;gap:.35rem;padding-top:0}
+#atelierModal .atFilters #atScFPresence,#atelierModal .atFilters #atScFReset{grid-column:1/-1}

@@ -785,6 +785,18 @@
               <aside class="atPanel">
                 <header><h2>Épreuves</h2><span class="atHelp">cliquer pour ajouter</span></header>
                 <div class="atPad"><input type="text" class="form-control form-control-sm" id="atScSearch" placeholder="Rechercher…" aria-label="Rechercher une épreuve"></div>
+                <div class="atPad atFilters" id="atScFilters">
+                  <select id="atScFPresence" class="form-select form-select-sm" aria-label="Présence dans le scénario">
+                    <option value="">Présence : toutes</option><option value="in">Déjà dans le scénario</option><option value="out">Absentes du scénario</option>
+                  </select>
+                  <select id="atScFType" class="form-select form-select-sm" aria-label="Type de réponse"><option value="">Type : tous</option></select>
+                  <select id="atScFMode" class="form-select form-select-sm" aria-label="Mode de jeu"><option value="">Mode : tous</option></select>
+                  <select id="atScFCat" class="form-select form-select-sm" aria-label="Catégorie"><option value="">Catégorie : toutes</option></select>
+                  <select id="atScFCount" class="form-select form-select-sm" aria-label="Nombre de questions">
+                    <option value="">Questions : tous</option><option value="0-0">Aucune</option><option value="1-5">1 à 5</option><option value="6-10">6 à 10</option><option value="11-20">11 à 20</option><option value="21-9999">Plus de 20</option>
+                  </select>
+                  <button type="button" class="atBtn atSm" id="atScFReset" hidden>Réinitialiser les filtres</button>
+                </div>
                 <ul id="atScLib" class="atLib"></ul>
               </aside>
 

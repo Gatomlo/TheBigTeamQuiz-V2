@@ -3103,17 +3103,45 @@ function renderScenarioView(){
 
 function renderScenarioLibrary(){
   var query = ($('#atScSearch').val() || '').trim().toLowerCase();
-  var list = currentEpreuves.filter(function(e){ return e.name.toLowerCase().indexOf(query) !== -1; });
   var chosenIds = chosenEpreuvesForScenario.map(function(s){ return s.epreuve_id; });
+  // Filtres : options de type / mode / catégorie construites depuis les épreuves existantes (sélection conservée).
+  var fill = function(sel, first, pairs){
+    var cur = $(sel).val() || '';
+    $(sel).html('<option value="">' + first + '</option>' + pairs.map(function(p){ return '<option value="' + escapeHtml(p[0]) + '">' + escapeHtml(p[1]) + '</option>'; }).join(''));
+    $(sel).val(pairs.some(function(p){ return p[0] === cur; }) ? cur : '');
+  };
+  var modeOf = function(e){ return (e.mode_settings && e.mode_settings.mode) || 'classic'; };
+  var cats = [], seen = {};
+  currentEpreuves.forEach(function(e){ var c = (e.category || '').trim(); if(c && !seen[c.toLowerCase()]){ seen[c.toLowerCase()] = 1; cats.push(c); } });
+  cats.sort();
+  fill('#atScFType', 'Type : tous', Object.keys(RESPONSE_LABELS).map(function(k){ return [k, RESPONSE_LABELS[k]]; }));
+  fill('#atScFMode', 'Mode : tous', Object.keys(MODE_LABELS).map(function(k){ return [k, MODE_LABELS[k]]; }));
+  fill('#atScFCat', 'Catégorie : toutes', [['__none', '(sans catégorie)']].concat(cats.map(function(c){ return [c, c]; })));
+  var fPres = $('#atScFPresence').val(), fType = $('#atScFType').val(), fMode = $('#atScFMode').val(), fCat = $('#atScFCat').val(), fCount = $('#atScFCount').val();
+  $('#atScFReset').prop('hidden', !(fPres || fType || fMode || fCat || fCount));
+  var range = fCount ? fCount.split('-').map(Number) : null;
+  var list = currentEpreuves.filter(function(e){
+    if(e.name.toLowerCase().indexOf(query) === -1) return false;
+    var used = chosenIds.indexOf(e.id) !== -1;
+    if(fPres === 'in' && !used) return false;
+    if(fPres === 'out' && used) return false;
+    if(fType && e.response_type !== fType) return false;
+    if(fMode && modeOf(e) !== fMode) return false;
+    if(fCat === '__none' ? (e.category || '').trim() : (fCat && (e.category || '').trim().toLowerCase() !== fCat.toLowerCase())) return false;
+    if(range && (e.questions.length < range[0] || e.questions.length > range[1])) return false;
+    return true;
+  });
   $('#atScLib').html(list.length ? list.map(function(e){
     var used = currentScenarioId && chosenIds.indexOf(e.id) !== -1;
     return '<li tabindex="0" data-id="' + e.id + '"><span class="atDot c-' + normCategory(e.category) + '"></span>' +
       '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + RESPONSE_LABELS[e.response_type] + ' · ' + plural(e.questions.length, 'question') + ' · ~' + Math.max(1, Math.round(estimateMinutes(e))) + ' min' +
       (e.host_note ? ' · ' + escapeHtml(e.host_note.slice(0, 60)) : '') + '</div></div>' +
       '<span class="atBtn atSm">' + (used ? '+ encore' : '+ Ajouter') + '</span></li>';
-  }).join('') : '<li class="atNone">Aucune épreuve.</li>');
+  }).join('') : '<li class="atNone">Aucune épreuve ne correspond.</li>');
 }
 $('#atScSearch').on('input', renderScenarioLibrary);
+$('#atScFilters').on('change', 'select', renderScenarioLibrary);
+$('#atScFReset').on('click', function(){ $('#atScFilters select').val(''); renderScenarioLibrary(); });
 $('#atScLib').on('click keydown', 'li[data-id]', function(ev){
   if(ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
   ev.preventDefault();
