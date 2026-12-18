@@ -950,5 +950,14 @@
     <script src="jquery.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/js/bootstrap.bundle.min.js" integrity="sha384-HwwvtgBNo3bZJJLYd8oVXjrBZt8cqVSpeBNS5n7C8IVInixGAoxmnlMuBnhbgrkm" crossorigin="anonymous"></script>
     <script src="main.js"></script>
-	</body>
+	<div id="atImportOverlay" class="atImportOverlay" role="alertdialog" aria-modal="true" aria-labelledby="atImportOverlayTitle" hidden>
+  <div class="atImportBox">
+    <h2 id="atImportOverlayTitle">Import en cours…</h2>
+    <div class="atImportBar"><div id="atImportBarFill" class="atImportBarFill"></div></div>
+    <div id="atImportPct" class="atImportPct">0 %</div>
+    <div id="atImportStep" class="atImportStep"></div>
+    <p class="atImportWarn">Ne fermez pas et ne rechargez pas cette page tant que l'import n'est pas terminé. Évitez d'importer pendant une partie : le serveur est occupé pendant le traitement.</p>
+  </div>
+</div>
+</body>
 </html>

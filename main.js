@@ -3699,9 +3699,43 @@ $('#atScExport').on('click', function(){
 $('#atImportReplace').on('change', function(){ if(this.checked) $('#atImportCopy').prop('checked', false); });
 $('#atImportCopy').on('change', function(){ if(this.checked) $('#atImportReplace').prop('checked', false); });
 $('#atImportButton, #atScImport').on('click', function(){ $('#atImportFile').val('').trigger('click'); });
-function atPostImport(buf, query){
-  return fetch(BUZZ_SERVER_URL + '/api/import' + query, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: buf })
-    .then(function(r){ return r.json().then(function(d){ if(!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); });
+// Fenetre plein ecran de progression d'import. L'envoi est suivi en pourcentage (XMLHttpRequest) ; le traitement par
+// le serveur, d'une duree inconnue, est une barre animee. Fermer la page pendant l'envoi annule tout proprement (le
+// serveur ne traite l'archive qu'une fois recue en entier, dans une transaction : tout ou rien).
+var importBusy = false;
+function importOverlay(show, title, step, pct){
+  var $o = $('#atImportOverlay');
+  if(!show){ $o.prop('hidden', true); importBusy = false; return; }
+  importBusy = true;
+  $o.prop('hidden', false);
+  if(title) $('#atImportOverlayTitle').text(title);
+  $('#atImportStep').text(step || '');
+  var indeterminate = pct == null;
+  $o.toggleClass('isIndeterminate', indeterminate);
+  $('#atImportBarFill').css('width', indeterminate ? '' : pct + '%');
+  $('#atImportPct').text(indeterminate ? '…' : pct + ' %');
+}
+window.addEventListener('beforeunload', function(ev){ if(importBusy){ ev.preventDefault(); ev.returnValue = ''; } });
+function atPostImport(buf, query, title){
+  return new Promise(function(resolve, reject){
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', BUZZ_SERVER_URL + '/api/import' + query);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    var mb = (buf.byteLength / 1048576).toFixed(buf.byteLength > 10485760 ? 0 : 1) + ' Mo';
+    importOverlay(true, title, 'Envoi de l\'archive (' + mb + ')…', 0);
+    xhr.upload.onprogress = function(ev){
+      if(ev.lengthComputable) importOverlay(true, title, 'Envoi de l\'archive (' + mb + ')…', Math.min(99, Math.floor(ev.loaded / ev.total * 100)));
+    };
+    xhr.upload.onload = function(){ importOverlay(true, title, 'Traitement par le serveur…', null); };
+    xhr.onerror = function(){ reject(new Error('connexion perdue avec le serveur')); };
+    xhr.onabort = function(){ reject(new Error('envoi interrompu')); };
+    xhr.onload = function(){
+      var d = null; try { d = JSON.parse(xhr.responseText); } catch(e){ /* reponse non JSON */ }
+      if(xhr.status < 200 || xhr.status >= 300 || !d || d.error) reject(new Error((d && d.error) || ('HTTP ' + xhr.status)));
+      else resolve(d);
+    };
+    xhr.send(buf);
+  }).then(function(d){ importOverlay(false); return d; }, function(err){ importOverlay(false); throw err; });
 }
 function atImportSummary(r){
   var lines = [];
@@ -3727,12 +3761,12 @@ $('#atImportFile').on('change', function(){
   var conflict = $('#atImportReplace').is(':checked') ? 'replace' : ($('#atImportCopy').is(':checked') ? 'copy' : 'skip');
   atStatus('Analyse de l\'archive…');
   file.arrayBuffer().then(function(buf){
-    return atPostImport(buf, '?dry=1&conflict=' + conflict).then(function(preview){
+    return atPostImport(buf, '?dry=1&conflict=' + conflict, 'Analyse de l\'archive…').then(function(preview){
       var nothing = !preview.epreuves.created.length && !preview.scenarios.created.length && !(preview.epreuves.replaced || []).length && !(preview.scenarios.replaced || []).length;
       if(nothing){ alert('Rien à importer.\n\n' + atImportSummary(preview)); atStatus('Enregistré'); return null; }
       if(!confirm('Importer cette archive ?\n\n' + atImportSummary(preview))){ atStatus('Enregistré'); return null; }
       atStatus('Import en cours…');
-      return atPostImport(buf, '?conflict=' + conflict).then(function(done){
+      return atPostImport(buf, '?conflict=' + conflict, 'Import en cours…').then(function(done){
         return atReloadAfterImport().then(function(){
           atStatus('Enregistré');
           showToast('Import terminé : ' + (done.epreuves.created.length + (done.epreuves.replaced || []).length) + ' épreuve(s), ' + (done.scenarios.created.length + (done.scenarios.replaced || []).length) + ' scénario(s), ' + done.medias + ' média(s).', 'success');
