@@ -22,6 +22,8 @@ def load(src, extract):
         return json.load(open(os.path.join(extract, 'quiz.json'), encoding='utf-8')), extract
     return json.load(open(src, encoding='utf-8')), os.path.dirname(os.path.abspath(src))
 
+import re
+PLACEHOLDER = re.compile(r'^\s*(r[ée]ponse|answer)\s*\d*\s*$', re.I)  # « Réponse 3 » : gabarit non rempli
 OPTIONAL = ('hint', 'host_note (anecdote)')
 
 def audit(doc, root):
@@ -31,16 +33,16 @@ def audit(doc, root):
         needs_teaser = bool((ms.get('bet') or {}).get('enabled') or (ms.get('joker') or {}).get('enabled'))
         qs = e.get('questions', [])
         c = {'name': e.get('name'), 'type': rt, 'questions': len(qs), 'missing': {}}
-        if not (e.get('description') or '').strip(): c['missing']['description (épreuve)'] = 1
         for i, q in enumerate(qs, 1):
             miss = []
-            if not (q.get('text') or '').strip(): miss.append('text')
+            has_media = bool(q.get('images') or q.get('audio') or q.get('video') or q.get('media_url'))
+            if not (q.get('text') or '').strip() and not has_media: miss.append('text')
             if rt == 'qcm':
                 opts = q.get('qcm_options') or []
                 if len(opts) < 2: miss.append('qcm_options')
                 ci = q.get('qcm_correct_index')
                 if not isinstance(ci, int) or isinstance(ci, bool) or not 0 <= ci < len(opts): miss.append('qcm_correct_index')
-            elif not (q.get('host_note') or '').strip():
+            elif not (q.get('host_note') or '').strip() or PLACEHOLDER.match(q['host_note']):
                 miss.append('host_note (réponse attendue)')
             if rt == 'qcm' and not (q.get('host_note') or '').strip(): miss.append('host_note (anecdote)')
             if not (q.get('hint') or '').strip(): miss.append('hint')
@@ -52,8 +54,6 @@ def audit(doc, root):
                 c['missing'][key] = c['missing'].get(key, 0) + 1
             if miss: gaps.append({'epreuve': e.get('name'), 'question': i, 'text': (q.get('text') or '')[:80], 'missing': miss})
         stats.append(c)
-    for s in doc.get('scenarios', []):
-        if not (s.get('description') or '').strip(): stats.append({'name': s.get('name'), 'type': 'scénario', 'questions': 0, 'missing': {'description (scénario)': 1}})
     return gaps, stats
 
 def main():
