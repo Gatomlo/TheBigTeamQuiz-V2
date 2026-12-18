@@ -147,8 +147,8 @@ test('joker + pari : annonce sans enonce, choix secrets, gains et pertes', async
   assert.equal(ctl.latest.game.current.mode.teams.A.jokersLeft, 0, 'joker consomme');
   answer('A', 1); answer('B', 0); answer('C', 1);
   const s = await until(ctl, (st) => Object.keys(st.game.validations).length === 3, 'validations');
-  // A : (10 x 2 joker) + 5 de mise = 25 -> 45 ; B : mise de 20 perdue -> 0 ; C : 10 -> 30
-  assert.deepEqual([s.teamScores.A, s.teamScores.B, s.teamScores.C], [45, 0, 30]);
+  // A : pari gagne = seule la mise (+5, pas les points de la question ni le joker) -> 25 ; B : mise de 20 perdue -> 0 ; C : 10 -> 30
+  assert.deepEqual([s.teamScores.A, s.teamScores.B, s.teamScores.C], [25, 0, 30]);
   // 2e question : A n'a plus de joker (1 par scenario), la demande est ignoree
   ctl.emit('next-question');
   await until(ctl, (st) => st.game.current.questionIndex === 1 && st.game.current.mode.phase === 'announce', 'question 2');
@@ -161,9 +161,9 @@ test('pari : une equipe a 0 point mise 1 point sans passer en negatif ; pas de r
   await ack(phone, 'set-decision', { team: 'B', bet: 4 });
   ctl.emit('reveal-question');
   await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revele');
-  answer('A', 1); // juste : 10 + 1
+  answer('A', 1); // juste : seule la mise (+1)
   await until(ctl, (s) => s.game.validations.A, 'A');
-  assert.equal(ctl.latest.teamScores.A, 11);
+  assert.equal(ctl.latest.teamScores.A, 1);
   ctl.emit('close-question'); // B n'a pas repondu : mise de 4 perdue
   const s = await until(ctl, (st) => st.game.current.mode.settled, 'cloture');
   assert.deepEqual([s.teamScores.B, s.teamScores.C], [6, 10]);
@@ -295,7 +295,7 @@ test('bilan de fin d\'epreuve : gains nets, bonnes reponses et paris, envoye au 
   const d = await until(display, (s) => s.scoreboardVisible && s.scoreboardVisible.type === 'recap', 'bilan');
   const rows = d.scoreboardVisible.rows;
   assert.equal(rows[0].team_name, 'A');
-  assert.deepEqual([rows[0].gain, rows[0].correct, rows[0].bet], [14, 1, 4]); // 10 + mise 4
+  assert.deepEqual([rows[0].gain, rows[0].correct, rows[0].bet], [4, 1, 4]); // seule la mise (4) est gagnee
   assert.equal(rows.find((r) => r.team_name === 'B').gain, 0);
   assert.match(d.scoreboardVisible.title, /Bilan/);
 });
@@ -408,4 +408,14 @@ test('option hideNote : la note sous la bonne reponse n\'est plus envoyee au dis
   const sd = await until(display, (s) => s.game.current && s.game.current.answer, 'revelation display');
   assert.equal(sd.game.current.answer.note, null);
   assert.equal(sd.game.current.mode.settings.hidePanel, true);
+});
+
+test('pari : une bonne reponse ne rapporte que la mise ; sans pari, les points normaux', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', bet: { enabled: true }, decisionSeconds: 0, revealWhenAllDecided: false }, questions: [qcm('Q1', 1, { teaser: 'T' })], scores: { A: 20, B: 20, C: 20 }, points: 10 });
+  await ack(phone, 'set-decision', { team: 'A', bet: 10 });
+  ctl.emit('reveal-question');
+  await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revele');
+  answer('A', 1); answer('B', 1);
+  await until(ctl, (s) => s.game.validations.A && s.game.validations.B, 'validations');
+  assert.deepEqual([ctl.latest.teamScores.A, ctl.latest.teamScores.B], [30, 30]); // A : +10 (mise seule) ; B sans pari : +10 (points normaux)
 });

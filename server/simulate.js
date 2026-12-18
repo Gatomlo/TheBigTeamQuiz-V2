@@ -26,7 +26,8 @@ function applyOutcome(s, t, ctx) {
     if (g.chain !== 1) parts.push('chaîne ×' + g.chain);
     if (g.catchup !== 1) parts.push('rattrapage ×' + Math.round(g.catchup * 100) / 100);
     if (s.capPerQuestion > 0 && g.points === s.capPerQuestion) parts.push('plafonné');
-    return { delta: g.points + bet, points: g.points, text: parts.join(' ') + (bet ? ' + mise ' + bet : '') };
+    if (bet) return { delta: bet, points: 0, text: 'pari gagné : seule la mise compte, +' + bet };
+    return { delta: g.points, points: g.points, text: parts.join(' ') };
   }
   const penalty = t.outcome === 'wrong' && s.mode === 'bestwins' ? Math.min(s.penalty, t.score) : 0;
   const lostBet = Math.min(bet, t.score - penalty);

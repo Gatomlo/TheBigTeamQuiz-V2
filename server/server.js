@@ -1520,7 +1520,7 @@ function windowMsFor(info) {
   return (info.timerEnabled && info.timerSeconds > 0 ? info.timerSeconds : s.timeWindow) * 1000;
 }
 
-// Bonne reponse d'une equipe : points du mode x joker x chaine x rattrapage (+ mise du pari).
+// Bonne reponse d'une equipe : points du mode x joker x chaine x rattrapage ; avec un pari, seule la mise est gagnee.
 // opts.elapsedMs : delai de reponse (mode "le temps compte"). Renvoie { points, detail } ; points = variation reelle du score.
 function scoreCorrect(team, info, opts) {
   const s = info.modeSettings, q = game.q;
@@ -1537,7 +1537,8 @@ function scoreCorrect(team, info, opts) {
     });
   }
   if (dec.bet) {
-    if (scored) { bonus = dec.bet; q.betResults[team] = { stake: dec.bet, won: true }; }
+    // Pari : une bonne reponse rapporte uniquement la mise (pas les points de la question en plus).
+    if (scored) { bonus = dec.bet; gain = null; q.betResults[team] = { stake: dec.bet, won: true }; }
     else { // pas de points pour cette equipe : la mise est perdue
       const lost = -addScore(team, -dec.bet);
       q.betResults[team] = { stake: dec.bet, won: false, lost };

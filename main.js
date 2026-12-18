@@ -2358,7 +2358,7 @@ function modeFormHtml(){
     '<label class="atCheck"><input type="checkbox" data-m="joker.enabled"> Joker <small>(points multipliés, avec annonce du thème)</small></label>' +
     '<div class="atTwo atSub" data-m-sub="joker.enabled">' + modeNum('joker.multiplier', 'Multiplicateur') + modeNum('joker.count', 'Jokers par équipe') +
       '<div><label class="atLbl">Valable pour<select class="form-select form-select-sm" data-m="joker.scope"><option value="scenario">Tout le scénario</option><option value="epreuve">Cette épreuve</option></select></label></div></div>' +
-    '<label class="atCheck"><input type="checkbox" data-m="bet.enabled"> Pari <small>(mise libre, minimum 1 point, doublée si juste, perdue sinon)</small></label>' +
+    '<label class="atCheck"><input type="checkbox" data-m="bet.enabled"> Pari <small>(mise libre, minimum 1 point : on gagne la mise seule si juste, on la perd sinon)</small></label>' +
     '<div class="atSub" data-m-sub="decision">' + modeNum('decisionSeconds', 'Temps pour décider du joker / pari', '(s, 0 = l\'animateur révèle à la main)') +
       '<label class="atCheck"><input type="checkbox" data-m="revealWhenAllDecided"> Révéler dès que toutes les équipes ont choisi</label>' +
       '<div class="atHelp">⚠ Joker et pari demandent une <b>annonce du thème</b> sur chaque question (champ « Annonce » de l\'éditeur).</div></div>' +
@@ -4007,7 +4007,7 @@ function modeRules(s){
     suddendeath: 'La première équipe qui prend la main la garde tant qu\'elle répond juste.'
   }[s.mode] || '');
   if(s.joker && s.joker.enabled) out.push('🃏 Joker : points ×' + s.joker.multiplier + ' (' + s.joker.count + ' par équipe, annoncé avant la question).');
-  if(s.bet && s.bet.enabled) out.push('🎲 Pari : mise libre (min. 1 pt), gagnée si juste, perdue sinon.');
+  if(s.bet && s.bet.enabled) out.push('🎲 Pari : mise libre (min. 1 pt) ; si juste on gagne la mise seule (pas les points de la question), sinon on la perd.');
   if(s.elimination && s.elimination.enabled) out.push('❤ ' + s.elimination.lives + ' vie(s) par équipe ; la dernière en jeu gagne ' + s.elimination.bonus + ' pts.');
   if(s.chain && s.chain.enabled) out.push('🔥 Chaîne : bonnes réponses d\'affilée ×2, ×3… (max ×' + s.chain.cap + ').');
   if(s.catchup && s.catchup.enabled) out.push('⬆ Rattrapage : jusqu\'à +' + s.catchup.maxBonusPct + ' % pour les équipes en retard' + (s.catchup.onlyLast ? ' (dernière seulement)' : '') + '.');
