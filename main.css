@@ -1960,3 +1960,7 @@ body.fxShake{ animation:fxShakeAnim .5s linear 3; }
 .fxSndList{ list-style:none; margin:0; padding:0; max-height:240px; overflow:auto; display:flex; flex-direction:column; gap:4px; }
 .fxSndItem{ display:flex; align-items:center; gap:8px; } .fxSndName{ flex:1; font-size:.85em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .fxSoundBanner{ position:fixed; left:50%; bottom:3vh; transform:translateX(-50%); z-index:99999; background:#17100B; color:#fff; border:2px solid #FF934F; border-radius:999px; padding:.6em 1.2em; font-size:clamp(14px,1.6vw,22px); box-shadow:0 6px 24px rgba(0,0,0,.5); cursor:pointer; }
+.fxConsoleBox{ border:1px solid rgba(128,128,128,.3); border-radius:8px; padding:6px 10px; margin-bottom:10px; }
+.fxConsoleBox summary{ cursor:pointer; font-weight:600; }
+.fxConsoleList{ display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:4px 12px; margin:8px 0; }
+.fxConsoleItem{ display:flex; gap:6px; align-items:center; font-size:.9em; cursor:pointer; }

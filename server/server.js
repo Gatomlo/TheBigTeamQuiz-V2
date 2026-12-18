@@ -756,9 +756,21 @@ function validControlToken(t) {
 const STRICT_CONTROL = process.env.STRICT_CONTROL === '1';
 
 // ---- Bibliotheque d'effets d'ecran ----
+// Effets masques de la console de l'animateur (ils restent utilisables par les regles automatiques).
+function fxConsoleHidden() {
+  try { const row = getSettingStmt.get('fx_console_hidden'); const a = row && row.value ? JSON.parse(row.value) : []; return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 200) : []; } catch (e) { return []; }
+}
+app.put('/api/fx-console', (req, res) => {
+  const list = (req.body && req.body.hidden);
+  if (!Array.isArray(list)) return res.status(400).json({ error: 'hidden doit etre une liste' });
+  const hidden = [...new Set(list.filter((x) => typeof x === 'string' && x.length <= 60))].slice(0, 200);
+  setSettingStmt.run('fx_console_hidden', JSON.stringify(hidden));
+  res.json({ hidden });
+});
 app.get('/api/fx', (req, res) => {
   res.json({
     events: fxMod.EVENTS, builtin: fxMod.BUILTIN, animations: fxMod.ANIMATIONS, jingles: fxMod.JINGLES, suggested: fxMod.SUGGESTED_RULES,
+    hidden: fxConsoleHidden(),
     library: db.prepare('SELECT * FROM fx_library ORDER BY name').all().map((row) => Object.assign({ key: row.key }, fxRowToCustom(row) || { name: row.name }))
   });
 });

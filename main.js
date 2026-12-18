@@ -3716,7 +3716,7 @@ function displayFx(state){
 // Effets d'ecran : boite a effets de l'animateur, bibliotheque personnelle, regles automatiques par scenario
 // (Atelier) et moteur d'animations / jingles du projecteur. Serveur : server/fx.js.
 // =====================================================================================================
-var fxCatalog = { builtin: [], library: [], events: [], suggested: [], animations: [], jingles: [] };
+var fxCatalog = { builtin: [], library: [], events: [], suggested: [], animations: [], jingles: [], hidden: [] };
 var fxStateRef = null;
 var FX_ANIM_LABELS = { confetti: 'Confettis', fireworks: 'Feu d\'artifice', stars: 'Étoiles', flash: 'Flash', shake: 'Tremblement', rain: 'Pluie' };
 var FX_JINGLE_LABELS = { win: 'Victoire', fanfare: 'Fanfare', lose: 'Raté', drumroll: 'Roulement de tambour', reveal: 'Révélation' };
@@ -3739,12 +3739,26 @@ function fxOptionsHtml(selected){
 // ---- Boite a effets (gestionnaire) ----
 function renderFxButtons(){
   if(APP_MODE !== 'control') return;
-  var html = fxAllEffects().map(function(e, i){
+  var shown = fxAllEffects().filter(function(e){ return (fxCatalog.hidden || []).indexOf(e.id) < 0; });
+  var html = shown.map(function(e, i){
     return '<button type="button" class="fxBtn" data-fx="' + e.id + '" title="' + escapeHtml(e.label) + (i < 9 ? ' (touche ' + (i + 1) + ')' : '') + '">' +
       (i < 9 ? '<kbd>' + (i + 1) + '</kbd>' : '') + '<span>' + escapeHtml(e.label) + '</span></button>';
   }).join('');
   $('#fxButtons').html(html);
 }
+function renderFxConsoleList(){
+  var hid = fxCatalog.hidden || [], all = fxAllEffects();
+  $('#fxConsoleList').html(all.map(function(e){
+    return '<label class="fxConsoleItem"><input type="checkbox" class="form-check-input" data-fxid="' + escapeHtml(e.id) + '"' + (hid.indexOf(e.id) < 0 ? ' checked' : '') + '> ' + escapeHtml(e.label) + '</label>';
+  }).join(''));
+  $('#fxConsoleCount').text('(' + (all.length - hid.filter(function(h){ return all.some(function(e){ return e.id === h; }); }).length) + '/' + all.length + ')');
+}
+$(document).on('change', '#fxConsoleList input', function(){
+  var hidden = $('#fxConsoleList input:not(:checked)').map(function(){ return $(this).attr('data-fxid'); }).get();
+  fxCatalog.hidden = hidden; renderFxButtons(); renderFxConsoleList();
+  fetch(BUZZ_SERVER_URL + '/api/fx-console', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hidden: hidden }) })
+    .catch(function(){ showToast('Enregistrement impossible.', 'error'); });
+});
 function fxSend(id){
   if(!buzzSocket || !id) return;
   buzzSocket.emit('play-fx', { fx: id, caption: $('#fxCaptionInput').val().trim(), phones: $('#fxPhonesInput').is(':checked') });
@@ -3789,7 +3803,7 @@ function renderFxLibList(){
   $('#fxLibList li').removeClass('active').filter('[data-key="' + (fxEditKey || '') + '"]').addClass('active');
 }
 $('#manageEffectsButton').on('click', function(){
-  loadFxCatalog().then(function(){ fxFillSelects(); renderFxLibList(); fxFillForm(null); $('#fxLibraryModal').modal('show'); });
+  loadFxCatalog().then(function(){ fxFillSelects(); renderFxLibList(); renderFxConsoleList(); fxFillForm(null); $('#fxLibraryModal').modal('show'); });
 });
 $(document).on('click', '#fxLibList li', function(){
   var key = $(this).attr('data-key');

@@ -231,3 +231,12 @@ test('banque de sons Freesound : cle, recherche CC0, import (licence verifiee, f
     assert.equal((await api('PUT', '/api/freesound-key', { key: '' })).configured, false);
   } finally { delete process.env.FREESOUND_API_BASE; fake.close(); }
 });
+
+test('console d\'effets : effets masques memorises cote serveur', async () => {
+  assert.deepEqual((await api('GET', '/api/fx')).hidden, []);
+  const r = await api('PUT', '/api/fx-console', { hidden: ['flash', 'rain', 'flash', 42] });
+  assert.deepEqual(r.hidden, ['flash', 'rain']);
+  assert.deepEqual((await api('GET', '/api/fx')).hidden, ['flash', 'rain']);
+  assert.equal((await api('PUT', '/api/fx-console', { hidden: 'x' }))._status, 400);
+  await api('PUT', '/api/fx-console', { hidden: [] });
+});
