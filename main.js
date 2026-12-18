@@ -4205,6 +4205,32 @@ function fxShowOverlay(p){
   setTimeout(function(){ $o.addClass('out'); }, Math.max(300, p.duration - 450));
   setTimeout(function(){ $o.remove(); }, p.duration);
 }
+// Les medias d'effet sont servis par le serveur de jeu : l'ecran d'affichage peut etre heberge ailleurs (site statique), donc on vise toujours le serveur.
+function fxAbsUrl(u){
+  if(!u || /^(https?:|data:|blob:)/i.test(u)) return u;
+  try { return new URL(u, BUZZ_SERVER_URL.replace(/\/*$/, '/')).href.replace(/^(https?:\/\/[^/]+)\/+uploads/, '$1/uploads'); } catch(e){ return u; }
+}
+// Les navigateurs bloquent le son tant que l'utilisateur n'a pas touche la page : un clic/une touche le debloque une fois pour toutes.
+var fxSoundUnlocked = false;
+function fxUnlockSound(){
+  if(fxSoundUnlocked) return; fxSoundUnlocked = true;
+  try { fxAudio(); } catch(e){}
+  $('#fxSoundBanner').remove();
+}
+$(document).on('pointerdown keydown', function(){ fxUnlockSound(); });
+function fxPlaySoundFile(url, ms){
+  try {
+    var a = new Audio(url); a.volume = 1;
+    var pr = a.play();
+    if(pr && pr.catch) pr.catch(function(err){
+      if(err && err.name === 'NotAllowedError' && !$('#fxSoundBanner').length){
+        $('body').append($('<div id="fxSoundBanner" class="fxSoundBanner">🔇 Cliquez n\'importe où sur cet écran pour activer le son</div>'));
+        fxSoundUnlocked = false;
+      } else if(window.console) console.warn('Son d\'effet non lu :', url, err && err.message);
+    });
+    setTimeout(function(){ a.pause(); }, ms + 4000);
+  } catch(e){}
+}
 function onFxEvent(p){
   if(!p) return;
   var playHere = APP_MODE === 'display' || (APP_MODE === 'control' && !(fxStateRef && fxStateRef.displayConnected));
@@ -4212,6 +4238,6 @@ function onFxEvent(p){
   var ms = Math.max(500, Math.min(30000, p.duration || 3000));
   if(p.animation) fxRunAnimation(p.animation, ms);
   if(p.jingle) fxPlayJingle(p.jingle);
-  if(p.sound){ try { var a = new Audio(p.sound); a.play().catch(function(){}); setTimeout(function(){ a.pause(); }, ms + 2000); } catch(e){} }
-  fxShowOverlay(Object.assign({}, p, { duration: ms }));
+  if(p.sound) fxPlaySoundFile(fxAbsUrl(p.sound), ms);
+  fxShowOverlay(Object.assign({}, p, { duration: ms, media: p.media ? fxAbsUrl(p.media) : p.media }));
 }
