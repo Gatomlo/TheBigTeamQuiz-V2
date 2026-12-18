@@ -4248,7 +4248,7 @@ function fxNoiseHit(ctx, dest, t, o){
   g.gain.setValueAtTime(o.vol || 0.3, t); g.gain.exponentialRampToValueAtTime(0.0001, t + o.dur);
   src.connect(f); f.connect(g); g.connect(dest); src.start(t); src.stop(t + o.dur + 0.05);
 }
-function fxKick(ctx, dest, t, vol){
+function fxKickDrum(ctx, dest, t, vol){
   var o = ctx.createOscillator(), g = ctx.createGain(); o.type = 'sine';
   o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.25);
   g.gain.setValueAtTime(vol || 0.6, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4);
@@ -4269,7 +4269,7 @@ function fxSynth(ctx, dest, name, t){
     seq.forEach(function(n){ fxVoice(ctx, dest, { t: t + n[1], f: n[0], dur: n[2] + 0.1, vol: 0.17, type: 'sawtooth', det: [-8, 8], atk: 0.03, hold: 0.8, cut: 700, cutEnd: 2600, q: 2 }); });
     fxChord(ctx, dest, t + 1.7, [N.C4, N.E4, N.G4, N.C5], 1.4, 0.09, 'sawtooth');
     fxNoiseHit(ctx, dest, t + 1.7, { dur: 1.3, ftype: 'highpass', freq: 5500, vol: 0.12 });
-    fxKick(ctx, dest, t + 1.7, 0.5);
+    fxKickDrum(ctx, dest, t + 1.7, 0.5);
   } else if(name === 'lose'){ // « wah wah wah waaah » : trombone qui glisse vers le bas avec vibrato
     [[N.G4, 0, .32], [N.F4, .38, .32], [N.E4, .76, .32], [N.D4, 1.14, 1.1]].forEach(function(n, i){
       fxVoice(ctx, dest, { t: t + n[1], f: n[0] * (i === 3 ? 0.94 : 1), from: n[0] * 1.05, slide: 0.12, dur: n[2], vol: 0.2, type: 'sawtooth', det: [-4, 4], atk: 0.04, hold: 0.7, cut: 1400, cutEnd: 500, q: 3, vib: i === 3 ? 5.5 : 0 });
@@ -4280,14 +4280,14 @@ function fxSynth(ctx, dest, name, t){
     fxChord(ctx, dest, t + 0.5, [N.C5, N.G5], 1.0, 0.08, 'sine');
   } else if(name === 'life'){ // vie perdue : deux notes graves qui retombent
     [[N.E4, 0], [N.C4, 0.28]].forEach(function(n, i){ fxVoice(ctx, dest, { t: t + n[1], f: n[0], dur: i ? 0.9 : 0.4, vol: 0.2, type: 'triangle', det: [-6, 6], cut: 1500, cutEnd: 400 }); });
-    fxKick(ctx, dest, t + 0.28, 0.4);
+    fxKickDrum(ctx, dest, t + 0.28, 0.4);
   } else if(name === 'drumroll'){ // roulement de caisse claire en crescendo + coup final et cymbale
     var hits = 36, span = 2.5;
     for(var k = 0; k < hits; k++){
       var x = k / hits; fxNoiseHit(ctx, dest, t + span * (x * x * 0.4 + x * 0.6), { dur: 0.09, ftype: 'bandpass', freq: 2200, q: 0.9, vol: 0.05 + 0.22 * x });
     }
     var tf = t + span + 0.1;
-    fxKick(ctx, dest, tf, 0.7); fxNoiseHit(ctx, dest, tf, { dur: 0.18, ftype: 'bandpass', freq: 1800, vol: 0.4 });
+    fxKickDrum(ctx, dest, tf, 0.7); fxNoiseHit(ctx, dest, tf, { dur: 0.18, ftype: 'bandpass', freq: 1800, vol: 0.4 });
     fxNoiseHit(ctx, dest, tf, { dur: 1.1, ftype: 'highpass', freq: 6000, vol: 0.16 });
   }
 }
@@ -4306,8 +4306,27 @@ function fxAudio(){
   if(fxCtx.state === 'suspended') fxCtx.resume();
   return fxCtx;
 }
+var fxJingleOut = null;
 function fxPlayJingle(name){
-  try { var c = fxAudio(); if(c && FX_JINGLE_LEN[name]) fxSynth(c, fxMaster, name, c.currentTime + 0.03); } catch(e){}
+  try {
+    var c = fxAudio(); if(!c || !FX_JINGLE_LEN[name]) return;
+    fxJingleOut = c.createGain(); fxJingleOut.connect(fxMaster);
+    fxSynth(c, fxJingleOut, name, c.currentTime + 0.03);
+  } catch(e){}
+}
+// Un nouvel effet remplace le precedent : on coupe animations, legende/media, son de fichier et jingle en cours.
+var fxCurAudio = null, fxAudioTimer = null;
+function fxStopAll(){
+  fxParticles.length = 0; fxSpawners.length = 0;
+  $('.fxOverlay, .fxFlash').each(function(){ var v = $(this).find('video')[0]; if(v){ try { v.pause(); } catch(e){} } }).remove();
+  $('body').removeClass('fxShake');
+  if(fxCurAudio){ try { fxCurAudio.pause(); } catch(e){} fxCurAudio = null; }
+  clearTimeout(fxAudioTimer);
+  if(fxJingleOut && fxCtx){
+    var g = fxJingleOut; fxJingleOut = null;
+    try { g.gain.cancelScheduledValues(fxCtx.currentTime); g.gain.setTargetAtTime(0, fxCtx.currentTime, 0.02); } catch(e){}
+    setTimeout(function(){ try { g.disconnect(); } catch(e){} }, 300);
+  }
 }
 function fxShowOverlay(p){
   if(!p.media && !p.caption) return;
@@ -4336,7 +4355,7 @@ function fxUnlockSound(){
 $(document).on('pointerdown keydown', function(){ fxUnlockSound(); });
 function fxPlaySoundFile(url, ms){
   try {
-    var a = new Audio(url); a.volume = 1;
+    var a = new Audio(url); a.volume = 1; fxCurAudio = a;
     var pr = a.play();
     if(pr && pr.catch) pr.catch(function(err){
       if(err && err.name === 'NotAllowedError' && !$('#fxSoundBanner').length){
@@ -4345,7 +4364,7 @@ function fxPlaySoundFile(url, ms){
       } else if(window.console) console.warn('Son d\'effet non lu :', url, err && err.message);
     });
     a.addEventListener('error', function(){ if(window.console) console.warn('Son d\'effet illisible (fichier introuvable ou format non reconnu) :', url); });
-    setTimeout(function(){ a.pause(); }, ms + 4000);
+    clearTimeout(fxAudioTimer); fxAudioTimer = setTimeout(function(){ a.pause(); }, ms + 4000);
   } catch(e){}
 }
 function onFxEvent(p){
@@ -4353,6 +4372,7 @@ function onFxEvent(p){
   var playHere = APP_MODE === 'display' || (APP_MODE === 'control' && !(fxStateRef && fxStateRef.displayConnected));
   if(!playHere) return;
   var ms = Math.max(500, Math.min(30000, p.duration || 3000));
+  fxStopAll();
   if(p.animation) fxRunAnimation(p.animation, ms);
   if(p.jingle) fxPlayJingle(p.jingle);
   if(p.sound) fxPlaySoundFile(fxAbsUrl(p.sound), ms);
