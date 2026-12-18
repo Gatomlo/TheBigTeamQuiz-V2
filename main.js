@@ -3905,7 +3905,7 @@ $('#fxSoundPlayer').on('error', function(){
   if(!fxForm.sound) return;
   var url = this.src;
   fetch(url, { method: 'HEAD' }).then(function(r){
-    $('#fxSoundState').text('⚠ Ce son ne peut pas être lu (' + (r.ok ? 'format non reconnu' : 'fichier introuvable, HTTP ' + r.status) + '). Choisissez-en un autre.');
+    $('#fxSoundState').text('⚠ Ce son ne peut pas être lu (' + (r.ok ? 'format non reconnu' : 'fichier introuvable, HTTP ' + r.status) + ') : ' + url + ' — choisissez-en un autre.');
   }).catch(function(){ $('#fxSoundState').text('⚠ Ce son ne peut pas être lu (serveur injoignable).'); });
 });
 $('#fxSoundClear').on('click', function(){ fxForm.sound = null; fxRefreshFiles(); });
@@ -4343,7 +4343,9 @@ function fxShowOverlay(p){
 // Les medias d'effet sont servis par le serveur de jeu : l'ecran d'affichage peut etre heberge ailleurs (site statique), donc on vise toujours le serveur.
 function fxAbsUrl(u){
   if(!u || /^(https?:|data:|blob:)/i.test(u)) return u;
-  try { return new URL(u, BUZZ_SERVER_URL.replace(/\/*$/, '/')).href.replace(/^(https?:\/\/[^/]+)\/+uploads/, '$1/uploads'); } catch(e){ return u; }
+  // BUZZ_SERVER_URL peut porter un prefixe (https://hote/quiz derriere la passerelle) : on le conserve, jamais new URL('/x', base) qui l'effacerait.
+  if(u.charAt(0) === '/') return BUZZ_SERVER_URL.replace(/\/+$/, '') + u;
+  return u;
 }
 // Les navigateurs bloquent le son tant que l'utilisateur n'a pas touche la page : un clic/une touche le debloque une fois pour toutes.
 var fxSoundUnlocked = false;
