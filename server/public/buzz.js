@@ -870,7 +870,7 @@ socket.on('fx', (p) => {
         g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.15 + 0.3);
         o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + i * 0.15); o.stop(ctx.currentTime + i * 0.15 + 0.35);
       });
-      if (p.sound) new Audio(p.sound).play().catch(() => {});
+      if (p.sound) new Audio(/^\//.test(p.sound) ? BASE_PATH + p.sound : p.sound).play().catch(() => {});
     }
     if (navigator.vibrate) navigator.vibrate(120);
   } catch (e) { /* un effet ne doit jamais perturber le jeu */ }
