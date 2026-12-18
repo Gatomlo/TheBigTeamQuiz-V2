@@ -2004,3 +2004,7 @@ body.mode-control .crumbBadge{font-size:12px;padding:3px 9px;border-radius:999px
 body.mode-control .crumbBadge.crumbMode{background:rgba(75,150,125,.18)}
 body.mode-control .buzzerCollect.buzzOff{opacity:.45;filter:grayscale(.85);pointer-events:none;user-select:none}
 body.mode-control .buzzerOffNote{display:block;width:100%;font-size:12px;font-style:italic;opacity:.9}
+
+#atelierModal .atDesc{font-size:12px;opacity:.75;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+body.mode-control .menuEpreuveDesc{display:block;flex-basis:100%;font-size:12.5px;opacity:.75;font-style:italic;margin-top:2px}
+body.mode-control #epreuvesMenuList .menuEpreuveRow{flex-wrap:wrap}

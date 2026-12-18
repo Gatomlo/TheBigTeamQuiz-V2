@@ -132,3 +132,19 @@ test('suppression d\'un scenario avec ses epreuves : seules celles qui ne serven
   assert.equal(fs.existsSync(path.join(__dirname, '..', 'public', shared.url)), true, 'media encore utilise conserve');
   assert.ok((await api('GET', '/api/scenarios')).some((s) => s.id === s2));
 });
+
+test('descriptif d\'epreuve : API, export/import et mise a jour', async () => {
+  const { id } = await api('POST', '/api/epreuves', { name: 'Lekeldesmichels', response_type: 'qcm', description: '  Blind test : la réponse est toujours un Michel célèbre.  ' });
+  let ep = (await api('GET', '/api/epreuves')).find((e) => e.id === id);
+  assert.equal(ep.description, 'Blind test : la réponse est toujours un Michel célèbre.');
+  await api('PUT', `/api/epreuves/${id}`, { name: 'Lekeldesmichels', response_type: 'qcm' }); // client ancien : descriptif conserve
+  ep = (await api('GET', '/api/epreuves')).find((e) => e.id === id);
+  assert.match(ep.description, /Michel/);
+  const zip = Buffer.from(await (await fetch(base + `/api/export?epreuves=${id}`)).arrayBuffer());
+  assert.match(JSON.parse(readZip(zip).get('quiz.json').read().toString()).epreuves[0].description, /Michel/);
+  await api('PUT', `/api/epreuves/${id}`, { name: 'Lekeldesmichels', response_type: 'qcm', description: '' });
+  assert.equal((await api('GET', '/api/epreuves')).find((e) => e.id === id).description, null);
+  const r = await importRaw(zip, '?conflict=replace');
+  assert.deepEqual(r.epreuves.replaced, ['Lekeldesmichels']);
+  assert.match((await api('GET', '/api/epreuves')).find((e) => e.id === id).description, /Michel/);
+});

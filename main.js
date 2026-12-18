@@ -1172,7 +1172,7 @@ function renderSidebarEpreuves(state){
   var playedIds = hasScenario ? (game.playedEpreuveIds || []) : [];
   var currentIndex = (hasScenario && game.current && !game.menuVisible) ? game.current.epreuveIndex : -1;
   $('#controlMenuHint').prop('hidden', !(hasScenario && (game.menuVisible || !game.current)));
-  var key = JSON.stringify([epreuves.map(function(e){ return [e.id, e.name, e.defaultPoints, e.category]; }), playedIds, currentIndex]);
+  var key = JSON.stringify([epreuves.map(function(e){ return [e.id, e.name, e.defaultPoints, e.category, e.description]; }), playedIds, currentIndex]);
   if(key === lastSidebarEpreuvesKey) return;
   lastSidebarEpreuvesKey = key;
   if(!epreuves.length){
@@ -1184,7 +1184,7 @@ function renderSidebarEpreuves(state){
     var isPlayed = playedIds.indexOf(ep.id) !== -1;
     var isCurrent = i === currentIndex;
     html += '<button type="button" class="ep menuEpreuveRow' + (isPlayed ? ' playedEpreuve' : '') + '" data-epreuve-id="' + escapeHtml(ep.id) + '"' +
-      (isCurrent ? ' aria-current="true"' : '') + ' title="Lancer cette épreuve">' +
+      (isCurrent ? ' aria-current="true"' : '') + ' title="' + escapeHtml(ep.description ? ep.description + ' — cliquer pour lancer' : 'Lancer cette épreuve') + '">' +
       '<span class="epn">' + (isPlayed ? ic('check') : (i + 1)) + '</span>' +
       '<span class="epname">' + escapeHtml(ep.name) + '</span>' +
       '<span class="pts">' + (ep.defaultPoints != null ? ep.defaultPoints + ' pts' : '') + '</span>' +
@@ -1989,7 +1989,8 @@ function renderEpreuvesMenu(state){
     var questionCount = ep.questionCount || 0;
     $row.html(
       '<span class="menuEpreuveName">' + (isPlayed ? '✅ ' : '') + categoryIcon(ep.category) + ' ' + ep.name + '</span>' +
-      '<span class="menuEpreuvePoints">' + questionCount + ' question' + (questionCount !== 1 ? 's' : '') + ' · ' + ep.defaultPoints + ' pts</span>'
+      '<span class="menuEpreuvePoints">' + questionCount + ' question' + (questionCount !== 1 ? 's' : '') + ' · ' + ep.defaultPoints + ' pts</span>' +
+      (APP_MODE === 'control' && ep.description ? '<span class="menuEpreuveDesc">' + escapeHtml(ep.description) + '</span>' : '')
     );
     $list.append($row);
   });
@@ -2497,7 +2498,7 @@ function renderEpreuvesList(){
     var miss = missingAnswers(e);
     return '<li tabindex="0" data-id="' + e.id + '"' + (e.id === currentEpreuveId ? ' aria-current="true"' : '') + '>' +
       '<span class="atDot c-' + normCategory(e.category) + '"></span>' +
-      '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + (modeIsActive(e.mode_settings) ? ' · 🎮 ' + escapeHtml(modeSummary(e.mode_settings)) : '') + '</div></div>' +
+      '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + (modeIsActive(e.mode_settings) ? ' · 🎮 ' + escapeHtml(modeSummary(e.mode_settings)) : '') + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
       '<span class="atCnt">' + (miss ? '<span class="atTag atWarn" title="' + plural(miss, 'réponse manquante', 'réponses manquantes') + '">⚠ ' + miss + '</span> ' : '') + e.questions.length + ' q.</span></li>';
   }).join(''));
 }
@@ -2536,6 +2537,7 @@ function fillEpreuveSettings(e){
   $('#epreuveDefaultPointsInput').val(e.default_points);
   $('#epreuveTimerSecondsInput').val(e.timer_enabled ? e.timer_seconds : 0);
   $('#epreuveHostNoteInput').val(e.host_note || '');
+  $('#epreuveDescriptionInput').val(e.description || '');
   modeFill($('#epreuveModeBlock'), e.mode_settings, e.response_type);
 }
 function renderEpreuveHeader(){
@@ -2559,7 +2561,7 @@ $('#atToggleSettings').on('click', function(){
 
 function epreuvePayload(e){
   return { name: e.name, response_type: e.response_type, category: normCategory(e.category), default_points: e.default_points,
-    timer_enabled: !!e.timer_enabled, timer_seconds: e.timer_seconds || 30, host_note: e.host_note || '', mode_settings: e.mode_settings };
+    timer_enabled: !!e.timer_enabled, timer_seconds: e.timer_seconds || 30, host_note: e.host_note || '', description: e.description || '', mode_settings: e.mode_settings };
 }
 function onEpreuveSettingsInput(){
   var e = curEpreuve(); if(!e) return;
@@ -2572,6 +2574,7 @@ function onEpreuveSettingsInput(){
   e.timer_enabled = seconds > 0 ? 1 : 0;
   if(seconds > 0) e.timer_seconds = seconds;
   e.host_note = $('#epreuveHostNoteInput').val().trim();
+  e.description = $('#epreuveDescriptionInput').val().trim();
   modeRefresh($('#epreuveModeBlock'), e.response_type);
   e.mode_settings = modeRead($('#epreuveModeBlock'));
   renderEpreuveHeader();
@@ -3177,7 +3180,7 @@ function renderScenarioLibrary(){
     var used = currentScenarioId && chosenIds.indexOf(e.id) !== -1;
     return '<li tabindex="0" data-id="' + e.id + '"><span class="atDot c-' + normCategory(e.category) + '"></span>' +
       '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + RESPONSE_LABELS[e.response_type] + ' · ' + plural(e.questions.length, 'question') + ' · ~' + Math.max(1, Math.round(estimateMinutes(e))) + ' min' +
-      (e.host_note ? ' · ' + escapeHtml(e.host_note.slice(0, 60)) : '') + '</div></div>' +
+      '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
       '<span class="atBtn atSm">' + (used ? '+ encore' : '+ Ajouter') + '</span></li>';
   }).join('') : '<li class="atNone">Aucune épreuve ne correspond.</li>');
 }

@@ -103,6 +103,9 @@ def validate(path):
         qs = e.get('questions')
         if not isinstance(qs, list) or not qs: r.err(w, 'au moins une question attendue'); continue
         if len(qs) < 5: r.warn(w, f'seulement {len(qs)} question(s)')
+        d = e.get('description')
+        if d is None or not str(d).strip(): r.warn(w, 'pas de descriptif (« description ») : une phrase pour reconnaître l\'épreuve dans les listes')
+        elif not isinstance(d, str) or len(d) > 500: r.err(w, 'description : texte de 500 caractères maximum')
         corr = []
         for j, q in enumerate(qs):
             qw = f'{w} › Q{j + 1}'

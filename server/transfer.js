@@ -64,7 +64,7 @@ function create(deps) {
     };
     const epreuves = allEp.filter((e) => epIds.has(e.id)).map((e) => ({
       name: e.name, response_type: e.response_type, category: e.category, default_points: e.default_points,
-      timer_enabled: !!e.timer_enabled, timer_seconds: e.timer_seconds, host_note: e.host_note,
+      timer_enabled: !!e.timer_enabled, timer_seconds: e.timer_seconds, host_note: e.host_note, description: e.description || null,
       mode_settings: gm.normalizeModeSettings(e.mode_settings),
       questions: db.prepare('SELECT * FROM questions WHERE epreuve_id = ? ORDER BY order_index').all(e.id).map((q) => ({
         text: q.text, images: (q.images ? JSON.parse(q.images) : []).map(mediaName),
@@ -149,12 +149,12 @@ function create(deps) {
 
     const idByName = new Map();    // nom d'epreuve (archive) -> id local
     const findEp = db.prepare('SELECT id FROM epreuves WHERE name = ? ORDER BY id LIMIT 1');
-    const insEp = db.prepare('INSERT INTO epreuves (name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings) VALUES (?,?,?,?,?,?,?,?)');
+    const insEp = db.prepare('INSERT INTO epreuves (name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings, description) VALUES (?,?,?,?,?,?,?,?,?)');
     const insQ = db.prepare('INSERT INTO questions (epreuve_id, order_index, text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start, teaser) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
     const archiveEp = new Map((doc.epreuves || []).map((e) => [e && e.name, e]));
 
     const epFields = (e) => [TYPES.includes(e.response_type) ? e.response_type : 'buzzer', str(e.category, 100), Math.max(0, parseInt(e.default_points, 10)) || 10, e.timer_enabled ? 1 : 0,
-      Math.max(1, parseInt(e.timer_seconds, 10)) || 30, str(e.host_note), JSON.stringify(gm.normalizeModeSettings(e.mode_settings))];
+      Math.max(1, parseInt(e.timer_seconds, 10)) || 30, str(e.host_note), JSON.stringify(gm.normalizeModeSettings(e.mode_settings)), str(e.description, 500)];
     const createEpreuve = (e, forcedName) => {
       const name = forcedName || str(e.name, 200);
       if (o.dry) return -1;
@@ -165,7 +165,7 @@ function create(deps) {
     // 'replace' : met a jour l'epreuve locale de meme nom (reglages + toutes les questions remplacees ; l'id est conserve).
     const replaceEpreuve = (id, e) => {
       if (o.dry) return;
-      db.prepare('UPDATE epreuves SET response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=?, mode_settings=? WHERE id=?').run(...epFields(e), id);
+      db.prepare('UPDATE epreuves SET response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=?, mode_settings=?, description=? WHERE id=?').run(...epFields(e), id);
       db.prepare('DELETE FROM questions WHERE epreuve_id = ?').run(id);
       fillQuestions(id, e);
     };

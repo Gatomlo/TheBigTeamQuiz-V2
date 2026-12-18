@@ -29,6 +29,7 @@ Extensions de médias autorisées : `.jpg .jpeg .png .gif .webp` (images), `.mp3
 | `default_points` | entier ≥ 0 | défaut 10 |
 | `timer_enabled` | booléen | |
 | `timer_seconds` | entier ≥ 1 | défaut 30 |
+| `description` | texte (≤ 500) | **petit descriptif pour choisir l'épreuve** (1-2 phrases : principe + particularité), affiché à l'animateur dans les listes et le menu, jamais aux joueurs. Ex. « Blind test : la réponse est toujours le prénom d'un Michel célèbre. » **Toujours le renseigner.** |
 | `host_note` | texte | consigne générale pour l'animateur |
 | `mode_settings` | objet, voir `game-modes.md` | défaut : classique sans modificateur |
 | `questions` | liste (≤ 5000) | ordre = ordre de jeu |

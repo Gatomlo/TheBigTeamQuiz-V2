@@ -31,6 +31,7 @@ def audit(doc, root):
         needs_teaser = bool((ms.get('bet') or {}).get('enabled') or (ms.get('joker') or {}).get('enabled'))
         qs = e.get('questions', [])
         c = {'name': e.get('name'), 'type': rt, 'questions': len(qs), 'missing': {}}
+        if not (e.get('description') or '').strip(): c['missing']['description (épreuve)'] = 1
         for i, q in enumerate(qs, 1):
             miss = []
             if not (q.get('text') or '').strip(): miss.append('text')

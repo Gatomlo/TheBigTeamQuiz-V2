@@ -157,6 +157,7 @@ ensureColumn('scenarios', 'fx_rules', 'TEXT'); // JSON : effets automatiques du 
 ensureColumn('epreuves', 'timer_enabled', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('epreuves', 'timer_seconds', 'INTEGER NOT NULL DEFAULT 30');
 ensureColumn('epreuves', 'host_note', 'TEXT');
+ensureColumn('epreuves', 'description', 'TEXT'); // petit descriptif pour choisir l'epreuve (visible de l'animateur seulement)
 ensureColumn('questions', 'host_note', 'TEXT');
 ensureColumn('questions', 'media_url', 'TEXT'); // lien YouTube/Spotify joue via lecteur integre (voir playlist.js)
 ensureColumn('questions', 'media_start', 'INTEGER'); // debut de lecture en secondes (YouTube)
@@ -221,8 +222,8 @@ app.delete('/api/games/:id', (req, res) => {
 
 // ---- Epreuves / questions ----
 const listEpreuvesStmt = db.prepare('SELECT * FROM epreuves ORDER BY id');
-const insertEpreuveStmt = db.prepare('INSERT INTO epreuves (name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-const updateEpreuveStmt = db.prepare('UPDATE epreuves SET name=?, response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=?, mode_settings=? WHERE id=?');
+const insertEpreuveStmt = db.prepare('INSERT INTO epreuves (name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+const updateEpreuveStmt = db.prepare('UPDATE epreuves SET name=?, response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=?, mode_settings=?, description=? WHERE id=?');
 const deleteEpreuveStmt = db.prepare('DELETE FROM epreuves WHERE id=?');
 const deleteQuestionsForEpreuveStmt = db.prepare('DELETE FROM questions WHERE epreuve_id=?');
 const deleteScenarioEpreuvesForEpreuveStmt = db.prepare('DELETE FROM scenario_epreuves WHERE epreuve_id=?');
@@ -300,30 +301,33 @@ app.post('/api/import-playlist', async (req, res) => {
   }
 });
 
+function cleanDescription(d) { return typeof d === 'string' && d.trim() ? d.trim().slice(0, 500) : null; }
+
 app.get('/api/epreuves', (req, res) => {
   const epreuves = listEpreuvesStmt.all();
   res.json(epreuves.map((e) => ({ ...e, mode_settings: gm.normalizeModeSettings(e.mode_settings), questions: listQuestionsForEpreuveStmt.all(e.id).map(parseQuestionRow) })));
 });
 
 app.post('/api/epreuves', (req, res) => {
-  const { name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings } = req.body || {};
+  const { name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings, description } = req.body || {};
   if (!name || !['buzzer', 'qcm', 'direct'].includes(response_type)) return res.status(400).json({ error: 'invalid' });
   const id = insertEpreuveStmt.run(
     name, response_type, category || null, Number(default_points) || 10,
     timer_enabled ? 1 : 0, Number(timer_seconds) || 30, host_note || null,
-    JSON.stringify(gm.normalizeModeSettings(mode_settings))
+    JSON.stringify(gm.normalizeModeSettings(mode_settings)), cleanDescription(description)
   ).lastInsertRowid;
   res.json({ id });
 });
 
 app.put('/api/epreuves/:id', (req, res) => {
-  const { name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings } = req.body || {};
+  const { name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings, description } = req.body || {};
   // Sans mode_settings dans la requete (ancien client), on conserve les reglages existants.
   const existing = db.prepare('SELECT mode_settings FROM epreuves WHERE id=?').get(req.params.id);
   const modeJson = JSON.stringify(gm.normalizeModeSettings(mode_settings !== undefined ? mode_settings : (existing && existing.mode_settings)));
   updateEpreuveStmt.run(
     name, response_type, category || null, Number(default_points) || 10,
     timer_enabled ? 1 : 0, Number(timer_seconds) || 30, host_note || null, modeJson,
+    description === undefined ? ((db.prepare('SELECT description FROM epreuves WHERE id=?').get(req.params.id) || {}).description || null) : cleanDescription(description),
     req.params.id
   );
   res.json({ ok: true });
@@ -411,7 +415,7 @@ const listScenarioEpreuvesStmt = db.prepare(`
   SELECT se.*, e.name AS epreuve_name, e.response_type AS epreuve_response_type,
          e.default_points AS epreuve_default_points, e.category AS epreuve_category,
          e.timer_enabled AS epreuve_timer_enabled, e.timer_seconds AS epreuve_timer_seconds,
-         e.host_note AS epreuve_host_note, e.mode_settings AS epreuve_mode_settings
+         e.host_note AS epreuve_host_note, e.description AS epreuve_description, e.mode_settings AS epreuve_mode_settings
   FROM scenario_epreuves se
   JOIN epreuves e ON e.id = se.epreuve_id
   WHERE se.scenario_id = ?
@@ -1299,6 +1303,7 @@ function loadScenarioIntoMemory(scenarioId) {
     timer_enabled: !!link.epreuve_timer_enabled,
     timer_seconds: link.epreuve_timer_seconds,
     host_note: link.epreuve_host_note,
+    description: link.epreuve_description,
     mode_settings: gm.mergeModeSettings(link.epreuve_mode_settings, link.mode_override, link.response_type_override || link.epreuve_response_type),
     questions: listQuestionsForEpreuveStmt.all(link.epreuve_id).map(parseQuestionRow)
   }));
@@ -1944,6 +1949,7 @@ function currentState(includeSecret, forDisplay) {
         id: e.id,
         name: e.name,
         category: e.category,
+        description: e.description || null,
         responseType: e.response_type,
         defaultPoints: e.default_points,
         questionCount: e.questions.length

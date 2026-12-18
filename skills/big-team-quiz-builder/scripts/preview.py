@@ -63,6 +63,7 @@ def main():
         ms = e.get('mode_settings') or {}
         L += [f'## {i}. {name}', f'*{TYPE_LABEL.get(e.get("response_type", "buzzer"))} · {e.get("category") or "sans catégorie"} · minuteur : {str(e.get("timer_seconds")) + " s" if e.get("timer_enabled") else "non"}*', '']
         L += [f'- {x}' for x in rules(ms, e.get('default_points', 10))]
+        if e.get('description'): L += [f'**{e["description"]}**', '']
         if e.get('host_note'): L += ['', f'> 🎤 {e["host_note"]}']
         L.append('')
         for j, q in enumerate(e.get('questions', []), 1):
