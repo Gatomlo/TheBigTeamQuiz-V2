@@ -1957,3 +1957,5 @@ body.fxShake{ animation:fxShakeAnim .5s linear 3; }
 #atelierModal .atFxPick{ border:1px solid var(--line); border-radius:8px; padding:8px; margin:8px 0; display:flex; flex-direction:column; gap:4px; }
 #atelierModal .atFxPickHead{ font-size:.9em; margin-bottom:4px; } #atelierModal .atFxPickHead a{ margin-left:6px; }
 #atelierModal .atFxPickRow{ display:flex; gap:8px; align-items:flex-start; font-size:.9em; cursor:pointer; }
+.fxSndList{ list-style:none; margin:0; padding:0; max-height:240px; overflow:auto; display:flex; flex-direction:column; gap:4px; }
+.fxSndItem{ display:flex; align-items:center; gap:8px; } .fxSndName{ flex:1; font-size:.85em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

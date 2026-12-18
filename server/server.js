@@ -554,6 +554,78 @@ app.post('/api/upload', (req, res, next) => upload.single('file')(req, res, (err
   res.json({ url: '/uploads/' + req.file.filename });
 });
 
+// ---- Banque de sons (Freesound) : cle cote serveur (FREESOUND_API_KEY ou saisie dans l'app), licence CC0 uniquement ----
+// Le son choisi est telecharge (apercu MP3) dans les medias : il marche ensuite sans internet et part dans les exports ZIP.
+// FREESOUND_API_BASE sert uniquement aux tests.
+function freesoundKey() {
+  if (process.env.FREESOUND_API_KEY) return process.env.FREESOUND_API_KEY;
+  const row = getSettingStmt.get('freesound_api_key');
+  return row && row.value ? row.value : '';
+}
+const freesoundBase = () => (process.env.FREESOUND_API_BASE || 'https://freesound.org').replace(/\/+$/, '');
+const freesoundHostOk = (u) => {
+  try {
+    const h = new URL(u);
+    if (h.host === new URL(freesoundBase()).host) return true;
+    return h.protocol === 'https:' && /(^|\.)freesound\.org$/.test(h.hostname);
+  } catch (e) { return false; }
+};
+app.get('/api/freesound-key', (req, res) => {
+  res.json({ configured: !!freesoundKey(), source: process.env.FREESOUND_API_KEY ? 'env' : (freesoundKey() ? 'app' : null) });
+});
+app.put('/api/freesound-key', (req, res) => {
+  if (process.env.FREESOUND_API_KEY) return res.status(409).json({ error: 'La clé est imposée par la variable FREESOUND_API_KEY du serveur.', configured: true, source: 'env' });
+  const key = String((req.body && req.body.key) || '').trim();
+  if (key && !/^[A-Za-z0-9_-]{8,64}$/.test(key)) return res.status(400).json({ error: 'Clé invalide (lettres et chiffres uniquement).' });
+  setSettingStmt.run('freesound_api_key', key);
+  res.json({ configured: !!key, source: key ? 'app' : null });
+});
+const FS_CC0 = 'license:"Creative Commons 0"';
+app.get('/api/sound-search', async (req, res) => {
+  const key = freesoundKey();
+  if (!key) return res.json({ configured: false, results: [] });
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  if (!q) return res.json({ configured: true, results: [], next: null });
+  const page = Math.max(1, Math.min(50, parseInt(req.query.page, 10) || 1));
+  const params = new URLSearchParams({ query: q, filter: FS_CC0 + ' duration:[0.2 TO 20]', fields: 'id,name,duration,username,previews', page_size: '15', page: String(page), token: key });
+  try {
+    const r = await fetch(freesoundBase() + '/apiv2/search/text/?' + params, { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return res.status(502).json({ configured: true, error: r.status === 401 || r.status === 403 ? 'Clé Freesound refusée.' : r.status === 429 ? 'Quota Freesound atteint, réessayez plus tard.' : 'Freesound a répondu une erreur (' + r.status + ').', results: [] });
+    const body = await r.json();
+    const results = (Array.isArray(body.results) ? body.results : []).map((x) => {
+      const pv = (x.previews || {})['preview-hq-mp3'] || (x.previews || {})['preview-lq-mp3'];
+      return freesoundHostOk(pv) ? { id: Number(x.id), name: String(x.name || '').slice(0, 80), duration: Math.round((Number(x.duration) || 0) * 10) / 10, author: String(x.username || '').slice(0, 40), preview: pv } : null;
+    }).filter(Boolean);
+    res.json({ configured: true, results, next: body.next ? page + 1 : null });
+  } catch (e) {
+    res.status(502).json({ configured: true, error: 'Freesound est injoignable (connexion internet ?).', results: [] });
+  }
+});
+// Telecharge un son choisi dans les medias. Le serveur relit lui-meme la fiche du son (licence CC0 verifiee, aucune URL fournie par le client).
+app.post('/api/sound-import', async (req, res) => {
+  const key = freesoundKey();
+  if (!key) return res.status(400).json({ error: 'Clé Freesound manquante.' });
+  const id = parseInt(req.body && req.body.id, 10);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'Identifiant de son invalide.' });
+  try {
+    const r = await fetch(freesoundBase() + '/apiv2/sounds/' + id + '/?' + new URLSearchParams({ fields: 'id,name,license,previews', token: key }), { signal: AbortSignal.timeout(8000) });
+    if (!r.ok) return res.status(502).json({ error: 'Son introuvable sur Freesound.' });
+    const info = await r.json();
+    if (!/publicdomain\/zero|\/zero\//i.test(String(info.license || ''))) return res.status(403).json({ error: 'Ce son n\'est pas sous licence CC0.' });
+    const pv = (info.previews || {})['preview-hq-mp3'] || (info.previews || {})['preview-lq-mp3'];
+    if (!freesoundHostOk(pv)) return res.status(502).json({ error: 'Aperçu indisponible.' });
+    const a = await fetch(pv, { signal: AbortSignal.timeout(15000) });
+    if (!a.ok) return res.status(502).json({ error: 'Téléchargement impossible.' });
+    const buf = Buffer.from(await a.arrayBuffer());
+    if (!buf.length || buf.length > 8 * 1024 * 1024) return res.status(502).json({ error: 'Fichier audio invalide.' });
+    const name = crypto.randomUUID() + '.mp3';
+    fs.writeFileSync(path.join(uploadsDir, name), buf);
+    res.json({ url: '/uploads/' + name, name: String(info.name || '').slice(0, 60) });
+  } catch (e) {
+    res.status(502).json({ error: 'Freesound est injoignable (connexion internet ?).' });
+  }
+});
+
 // ---- Export / import d'epreuves et de scenarios (archive ZIP : quiz.json + medias/) ----
 const transfer = transferFactory.create({
   db, gm, fx: fxMod, uploadsDir, frontRoot: path.join(__dirname, '..'), normalizeVoteSettings, normalizeMedia, uploadExt: UPLOAD_EXT

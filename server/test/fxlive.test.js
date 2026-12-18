@@ -191,3 +191,43 @@ test('cle GIPHY saisie dans l\'app : statut sans jamais renvoyer la cle, effacem
   const del = await api('PUT', '/api/giphy-key', { key: '' });
   assert.equal(del.configured, false);
 });
+
+test('banque de sons Freesound : cle, recherche CC0, import (licence verifiee, fichier cree)', async () => {
+  delete process.env.FREESOUND_API_KEY;
+  assert.equal((await api('GET', '/api/sound-search?q=applause')).configured, false);
+  const seen = [];
+  const fake = http.createServer((req, res) => {
+    seen.push(req.url);
+    if (req.url.startsWith('/preview/')) { res.setHeader('content-type', 'audio/mpeg'); return res.end(Buffer.from('ID3fakeaudio')); }
+    res.setHeader('content-type', 'application/json');
+    const port = fake.address().port;
+    if (req.url.startsWith('/apiv2/search/text/')) {
+      return res.end(JSON.stringify({ next: 'x', results: [
+        { id: 11, name: 'Applause', duration: 3.2, username: 'bob', previews: { 'preview-hq-mp3': `http://127.0.0.1:${port}/preview/11.mp3` } },
+        { id: 12, name: 'Evil', duration: 1, username: 'eve', previews: { 'preview-hq-mp3': 'https://evil.example.com/x.mp3' } }] }));
+    }
+    const m = req.url.match(/^\/apiv2\/sounds\/(\d+)\//);
+    if (m) return res.end(JSON.stringify({ id: +m[1], name: 'Applause.wav', license: m[1] === '11' ? 'http://creativecommons.org/publicdomain/zero/1.0/' : 'http://creativecommons.org/licenses/by/4.0/', previews: { 'preview-hq-mp3': `http://127.0.0.1:${port}/preview/${m[1]}.mp3` } }));
+    res.statusCode = 404; res.end('{}');
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  process.env.FREESOUND_API_BASE = `http://127.0.0.1:${fake.address().port}`;
+  try {
+    const put = await api('PUT', '/api/freesound-key', { key: 'fskey12345' });
+    assert.equal(put.configured, true);
+    assert.ok(!JSON.stringify(put).includes('fskey12345'));
+    const r = await api('GET', '/api/sound-search?q=applause');
+    assert.deepEqual(r.results.map((x) => x.id), [11], 'hote non Freesound ecarte');
+    assert.equal(r.next, 2);
+    assert.ok(!JSON.stringify(r).includes('fskey12345'));
+    assert.match(decodeURIComponent(seen[0].replace(/\+/g, " ")), /license:"Creative Commons 0"/);
+    const imp = await api('POST', '/api/sound-import', { id: 11 });
+    assert.match(imp.url, /^\/uploads\/[0-9a-f-]+\.mp3$/);
+    const file = path.join(app.uploadsDir || path.join(__dirname, '..', 'public', 'uploads'), path.basename(imp.url));
+    assert.ok(fs.existsSync(file));
+    fs.unlinkSync(file);
+    assert.equal((await api('POST', '/api/sound-import', { id: 13 }))._status, 403, 'licence non CC0 refusee');
+    assert.equal((await api('POST', '/api/sound-import', { id: 'abc' }))._status, 400);
+    assert.equal((await api('PUT', '/api/freesound-key', { key: '' })).configured, false);
+  } finally { delete process.env.FREESOUND_API_BASE; fake.close(); }
+});

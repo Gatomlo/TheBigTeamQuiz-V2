@@ -398,6 +398,19 @@
 								</div>
 							</div>
 							<label class="fxLbl">Son<span class="fxFile"><button type="button" class="btn btn-outline-secondary btn-sm" id="fxSoundPick">Choisir…</button><span id="fxSoundName" class="fxFileName"></span><button type="button" class="btn btn-link btn-sm" id="fxSoundClear" hidden>retirer</button></span></label>
+							<div class="fxGif">
+								<button type="button" class="btn btn-outline-secondary btn-sm" id="fxSndToggle">🔍 Chercher un son (Freesound)</button>
+								<div id="fxSndPanel" class="fxGifPanel" hidden>
+									<div class="fxGifKey"><span id="fxSndKeyState"></span> <button type="button" class="btn btn-link btn-sm p-0" id="fxSndKeyEdit">Clé Freesound…</button>
+										<div id="fxSndKeyForm" class="fxGifBar" hidden><input type="password" id="fxSndKeyInput" class="form-control form-control-sm" placeholder="Collez votre clé API Freesound" autocomplete="off" maxlength="64"><button type="button" class="btn btn-primary btn-sm" id="fxSndKeySave">Enregistrer</button><button type="button" class="btn btn-outline-secondary btn-sm" id="fxSndKeyClear" title="Supprimer la clé">✕</button></div>
+										<div class="fxGifHelp">Clé gratuite : <a href="https://freesound.org/apiv2/apply/" target="_blank" rel="noopener">freesound.org/apiv2/apply</a>. Elle reste sur le serveur. Sons libres (CC0) uniquement.</div></div>
+									<div class="fxGifBar"><input type="text" id="fxSndQuery" class="form-control form-control-sm" placeholder="ex. applause, buzzer, fanfare, rire…" maxlength="80"><button type="button" class="btn btn-primary btn-sm" id="fxSndSearch">Chercher</button></div>
+									<div id="fxSndMsg" class="fxGifMsg"></div>
+									<ul id="fxSndList" class="fxSndList"></ul>
+									<button type="button" class="btn btn-link btn-sm" id="fxSndMore" hidden>Voir plus</button>
+									<div class="fxGifCredit">Sons : Freesound (CC0)</div>
+								</div>
+							</div>
 							<div class="fxTwo">
 								<label class="fxLbl">Animation<select id="fxAnimation" class="form-select form-select-sm"></select></label>
 								<label class="fxLbl">Jingle<select id="fxJingle" class="form-select form-select-sm"></select></label>

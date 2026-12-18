@@ -190,3 +190,10 @@ Dans « Mes effets » → « 🔍 Chercher un GIF (GIPHY) » : recherche via le 
 - **Clé** : à saisir dans l'app (lien « Clé GIPHY… », stockée dans la table `settings`, jamais renvoyée au navigateur : `GET/PUT /api/giphy-key`), ou via la variable `GIPHY_API_KEY` (prioritaire). Clé gratuite : developers.giphy.com.
 - `GIPHY_RATING` : `g` (défaut), `pg` ou `pg-13`. `GIPHY_API_BASE` : tests uniquement.
 - Réseau : le serveur doit joindre `api.giphy.com` ; les écrans, `*.giphy.com`.
+
+## Banque de sons (Freesound)
+
+Dans « Mes effets » → « 🔍 Chercher un son (Freesound) » : recherche (`GET /api/sound-search`, licence **CC0** uniquement, 0,2 à 20 s), préécoute ▶, puis « Utiliser » (`POST /api/sound-import`) : le serveur relit la fiche du son, vérifie la licence CC0 et télécharge l'aperçu MP3 dans `public/uploads` (fonctionne ensuite hors ligne et part dans les exports ZIP).
+
+- **Clé** : saisie dans l'app (« Clé Freesound… », table `settings`, jamais renvoyée au navigateur : `GET/PUT /api/freesound-key`) ou variable `FREESOUND_API_KEY` (prioritaire). Clé gratuite : freesound.org/apiv2/apply.
+- `FREESOUND_API_BASE` : tests uniquement. Réseau : le serveur doit joindre `freesound.org` et `cdn.freesound.org`.

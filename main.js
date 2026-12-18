@@ -3880,6 +3880,74 @@ $(document).on('click', '#fxGifGrid .fxGifThumb', function(){
   showToast('GIF choisi : pensez à enregistrer l\'effet.', 'success');
 });
 
+// ---- Recherche de sons (Freesound, CC0) : le son choisi est telecharge dans les medias du serveur ----
+var fxSndPage = 1, fxSndAudio = null;
+function fxSndStop(){ if(fxSndAudio){ try { fxSndAudio.pause(); } catch(e){} fxSndAudio = null; $('#fxSndList .fxSndPlay').text('▶'); } }
+function fxSndLoad(reset){
+  if(reset){ fxSndPage = 1; $('#fxSndList').empty(); }
+  var q = $('#fxSndQuery').val().trim();
+  if(!q){ $('#fxSndMsg').text('Tapez un mot-clé (en anglais, les résultats sont plus nombreux).'); return; }
+  $('#fxSndMsg').text('Recherche…'); $('#fxSndMore').prop('hidden', true);
+  fetch(BUZZ_SERVER_URL + '/api/sound-search?q=' + encodeURIComponent(q) + '&page=' + fxSndPage).then(function(r){ return r.json(); }).then(function(d){
+    if(d.configured === false){ $('#fxSndMsg').text('La recherche de sons n\'est pas activée : saisissez votre clé Freesound (« Clé Freesound… »).'); $('#fxSndKeyForm').prop('hidden', false); return; }
+    if(d.error){ $('#fxSndMsg').text(d.error); return; }
+    $('#fxSndMsg').text(d.results.length || fxSndPage > 1 ? '' : 'Aucun résultat.');
+    d.results.forEach(function(x){
+      $('#fxSndList').append($('<li class="fxSndItem"></li>').data('snd', x).append(
+        $('<button type="button" class="btn btn-outline-secondary btn-sm fxSndPlay" title="Écouter">▶</button>'),
+        $('<span class="fxSndName"></span>').text(x.name + ' · ' + x.duration + ' s'),
+        $('<button type="button" class="btn btn-primary btn-sm fxSndUse">Utiliser</button>')));
+    });
+    fxSndPage = d.next || 1; $('#fxSndMore').prop('hidden', !d.next);
+  }).catch(function(){ $('#fxSndMsg').text('Recherche impossible.'); });
+}
+function fxSndKeyRefresh(){
+  fetch(BUZZ_SERVER_URL + '/api/freesound-key').then(function(r){ return r.json(); }).then(function(d){
+    $('#fxSndKeyState').text(d.configured ? '✓ Clé enregistrée' + (d.source === 'env' ? ' (serveur)' : '') : '⚠ Aucune clé');
+    $('#fxSndKeyClear').prop('hidden', !d.configured || d.source === 'env');
+  }).catch(function(){});
+}
+$('#fxSndKeyEdit').on('click', function(){ $('#fxSndKeyForm').prop('hidden', function(i, v){ return !v; }); });
+$('#fxSndKeySave, #fxSndKeyClear').on('click', function(){
+  var clear = this.id === 'fxSndKeyClear', key = clear ? '' : $('#fxSndKeyInput').val().trim();
+  if(!clear && !key){ $('#fxSndKeyInput').trigger('focus'); return; }
+  fetch(BUZZ_SERVER_URL + '/api/freesound-key', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key }) })
+    .then(function(r){ return r.json(); }).then(function(d){
+      if(d.error){ showToast(d.error, 'error'); return; }
+      $('#fxSndKeyInput').val(''); $('#fxSndKeyForm').prop('hidden', true); fxSndKeyRefresh();
+      showToast(clear ? 'Clé Freesound supprimée.' : 'Clé Freesound enregistrée.', 'success');
+      if(!clear && $('#fxSndQuery').val().trim()) fxSndLoad(true);
+    }).catch(function(){ showToast('Enregistrement impossible.', 'error'); });
+});
+$('#fxSndToggle').on('click', function(){
+  var open = $('#fxSndPanel').prop('hidden');
+  $('#fxSndPanel').prop('hidden', !open); if(!open) fxSndStop();
+  if(open) fxSndKeyRefresh();
+});
+$('#fxSndSearch').on('click', function(){ fxSndStop(); fxSndLoad(true); });
+$('#fxSndQuery').on('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); fxSndStop(); fxSndLoad(true); } });
+$('#fxSndMore').on('click', function(){ fxSndLoad(false); });
+$(document).on('click', '#fxSndList .fxSndPlay', function(){
+  var $b = $(this), was = $b.text() === '⏸';
+  fxSndStop(); if(was) return;
+  var x = $b.closest('li').data('snd');
+  fxSndAudio = new Audio(x.preview); $b.text('⏸');
+  fxSndAudio.onended = function(){ $b.text('▶'); };
+  fxSndAudio.play().catch(function(){ $b.text('▶'); });
+});
+$(document).on('click', '#fxSndList .fxSndUse', function(){
+  var $b = $(this), x = $b.closest('li').data('snd'); fxSndStop(); $b.prop('disabled', true).text('…');
+  fetch(BUZZ_SERVER_URL + '/api/sound-import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: x.id }) })
+    .then(function(r){ return r.json(); }).then(function(d){
+      $b.prop('disabled', false).text('Utiliser');
+      if(d.error){ showToast(d.error, 'error'); return; }
+      fxForm.sound = d.url; fxRefreshFiles();
+      if(!$('#fxName').val().trim() && d.name) $('#fxName').val(d.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60));
+      showToast('Son ajouté : pensez à enregistrer l\'effet.', 'success');
+    }).catch(function(){ $b.prop('disabled', false).text('Utiliser'); showToast('Téléchargement impossible.', 'error'); });
+});
+$('#fxLibraryModal').on('hidden.bs.modal', fxSndStop);
+
 // ---- Regles automatiques d'un scenario (Atelier) ----
 function fxRuleRowHtml(r){
   var events = fxCatalog.events.map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.label) + '</option>'; }).join('');
