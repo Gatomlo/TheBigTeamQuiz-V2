@@ -44,3 +44,18 @@ test('difficulte, duree prevue et pioche : enregistres, exportes et reimportes',
   const copy = (await api('GET', '/api/scenarios')).find((x) => x.name !== 'Extras' && x.name.startsWith('Extras'));
   assert.equal(copy.epreuves[0].duration_override, 12);
 });
+
+test('etiquettes libres : enregistrees, nettoyees, exportees ; normalisation refusee hors /uploads', async () => {
+  const { id } = await api('POST', '/api/epreuves', { name: 'Taggee', response_type: 'buzzer', tags: [' Soirée 80 ', 'soirée 80', 'Famille'] });
+  let ep = (await api('GET', '/api/epreuves')).find((e) => e.name === 'Taggee');
+  assert.deepEqual(JSON.parse(ep.tags), ['Soirée 80', 'Famille']);
+  await api('PUT', `/api/epreuves/${id}`, { name: 'Taggee', response_type: 'buzzer', tags: ['Seul'] });
+  ep = (await api('GET', '/api/epreuves')).find((e) => e.name === 'Taggee');
+  assert.deepEqual(JSON.parse(ep.tags), ['Seul']);
+  const zip = Buffer.from(await (await fetch(base + `/api/export?epreuves=${id}`)).arrayBuffer());
+  assert.deepEqual(JSON.parse(readZip(zip).get('quiz.json').read().toString()).epreuves[0].tags, ['Seul']);
+  const bad = await fetch(base + '/api/normalize-audio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: '/etc/passwd' }) });
+  assert.ok(bad.status === 400 || bad.status === 501);
+  const caps = await api('GET', '/api/capabilities');
+  assert.equal(typeof caps.ffmpeg, 'boolean');
+});

@@ -684,6 +684,7 @@
                     <button type="button" class="atChip" aria-pressed="false" data-c="culture_e">Culture E</button>
                   </div>
                 </div>
+                <div class="atPad atFilterRow atTagFilter" id="atTagFilter" hidden></div>
                 <div class="atPad atFilterRow"><label class="atCheck"><input type="checkbox" id="atOnlyIncomplete"> À compléter seulement</label>
                   <select id="atEpSort" class="form-select form-select-sm" aria-label="Trier les épreuves"><option value="">Tri : ordre de création</option><option value="name">Tri : nom</option><option value="todo">Tri : à compléter d'abord</option><option value="recent">Tri : jouées récemment</option><option value="never">Tri : jamais jouées d'abord</option></select></div>
                 <div class="atPad"><div id="playlistImportBlock" class="atImport" hidden>
@@ -750,6 +751,8 @@
                   <div id="epreuveModeBlock" class="atModeBlock"></div>
                   <label class="atLbl" for="epreuveDescriptionInput">Descriptif <small>(pour choisir l'épreuve : visible dans les listes et le menu de l'animateur, jamais des joueurs)</small></label>
                   <textarea class="form-control form-control-sm" id="epreuveDescriptionInput" rows="2" maxlength="500" placeholder="Ex. : Blind test dont la réponse est toujours le prénom d'un Michel célèbre."></textarea>
+                  <label class="atLbl" for="epreuveTagsInput">Étiquettes <small>(libres, séparées par des virgules : ex. « soirée 80, famille » — pour filtrer la bibliothèque)</small></label>
+                  <input type="text" class="form-control form-control-sm" id="epreuveTagsInput" maxlength="200" placeholder="soirée 80, famille, difficile">
                   <label class="atLbl" for="epreuveHostNoteInput">Consigne pour l'animateur <small>(jamais visible des joueurs ni du display)</small></label>
                   <textarea class="form-control form-control-sm" id="epreuveHostNoteInput" rows="2"></textarea>
                   <div class="atRowEnd"><button id="deleteEpreuveButton" type="button" class="atBtn atDel atSm">Supprimer l'épreuve</button></div>

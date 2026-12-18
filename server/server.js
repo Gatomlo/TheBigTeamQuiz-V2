@@ -171,6 +171,8 @@ ensureColumn('scenario_epreuves', 'mode_override', 'TEXT'); // JSON partiel : su
 ensureColumn('questions', 'difficulty', 'INTEGER'); // 1 facile, 2 moyen, 3 difficile (indicatif, animateur seulement)
 ensureColumn('scenario_epreuves', 'duration_override', 'INTEGER'); // duree prevue (minutes) propre a ce scenario
 ensureColumn('scenario_epreuves', 'pick_count', 'INTEGER'); // pioche : ne jouer que N questions tirees au hasard
+ensureColumn('epreuves', 'tags', 'TEXT'); // JSON : etiquettes libres (tableau de textes courts)
+ensureColumn('games', 'scenario_name', 'TEXT'); // scenario joue (historique par scenario)
 ensureColumn('games', 'epreuves_played', 'TEXT');
 ensureColumn('games', 'share_token', 'TEXT');
 
@@ -201,6 +203,7 @@ function parseGameRow(g) {
     started_at: g.started_at,
     ended_at: g.ended_at,
     epreuves_played: g.epreuves_played ? JSON.parse(g.epreuves_played) : [],
+    scenario_name: g.scenario_name || null,
     share_token: g.share_token,
     teams: listGameTeamsStmt.all(g.id)
   };
@@ -238,6 +241,15 @@ const insertQuestionStmt = db.prepare('INSERT INTO questions (epreuve_id, order_
 const updateQuestionStmt = db.prepare('UPDATE questions SET text=?, images=?, audio_path=?, video_path=?, qcm_options=?, qcm_correct_index=?, host_note=?, hint=?, media_url=?, media_start=?, teaser=? WHERE id=?');
 const updateQuestionOrderStmt = db.prepare('UPDATE questions SET order_index=? WHERE id=?');
 const getQuestionStmt = db.prepare('SELECT * FROM questions WHERE id=?');
+function cleanTags(raw) {
+  let a = raw;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch (e) { a = a.split(','); } }
+  if (!Array.isArray(a)) return [];
+  const out = [];
+  a.forEach((t) => { const v = String(t || '').trim().replace(/\s+/g, ' ').slice(0, 30); if (v && !out.some((x) => x.toLowerCase() === v.toLowerCase())) out.push(v); });
+  return out.slice(0, 12);
+}
+const setTagsStmt = db.prepare('UPDATE epreuves SET tags=? WHERE id=?');
 const setDifficultyStmt = db.prepare('UPDATE questions SET difficulty=? WHERE id=?');
 const cleanDifficulty = (v) => { const n = parseInt(v, 10); return n >= 1 && n <= 3 ? n : null; };
 const setLinkExtrasStmt = db.prepare('UPDATE scenario_epreuves SET duration_override=?, pick_count=? WHERE id=?');
@@ -324,6 +336,7 @@ app.post('/api/epreuves', (req, res) => {
     timer_enabled ? 1 : 0, Number(timer_seconds) || 30, host_note || null,
     JSON.stringify(gm.normalizeModeSettings(mode_settings)), cleanDescription(description)
   ).lastInsertRowid;
+  if (req.body.tags !== undefined) setTagsStmt.run(JSON.stringify(cleanTags(req.body.tags)), id);
   res.json({ id });
 });
 
@@ -338,6 +351,7 @@ app.put('/api/epreuves/:id', (req, res) => {
     description === undefined ? ((db.prepare('SELECT description FROM epreuves WHERE id=?').get(req.params.id) || {}).description || null) : cleanDescription(description),
     req.params.id
   );
+  if (req.body && req.body.tags !== undefined) setTagsStmt.run(JSON.stringify(cleanTags(req.body.tags)), req.params.id);
   res.json({ ok: true });
 });
 
@@ -572,6 +586,30 @@ app.post('/api/upload', (req, res, next) => upload.single('file')(req, res, (err
 }), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'no file' });
   res.json({ url: '/uploads/' + req.file.filename });
+});
+
+// ---- Normalisation du volume audio (ffmpeg, optionnel) ----
+const { spawn, spawnSync } = require('child_process');
+const hasFfmpeg = (() => { try { return spawnSync('ffmpeg', ['-version'], { timeout: 5000 }).status === 0; } catch (e) { return false; } })();
+app.get('/api/capabilities', (req, res) => res.json({ ffmpeg: hasFfmpeg }));
+// POST /api/normalize-audio { url: '/uploads/x.mp3' } : cree une copie normalisee (EBU R128, -16 LUFS) et renvoie son url.
+app.post('/api/normalize-audio', (req, res) => {
+  if (!hasFfmpeg) return res.status(501).json({ error: 'ffmpeg n\'est pas installe sur le serveur' });
+  const url = String((req.body && req.body.url) || '');
+  const m = /^\/uploads\/([\w.\-]+)$/.exec(url);
+  if (!m) return res.status(400).json({ error: 'Seuls les fichiers envoyes (/uploads) peuvent etre normalises' });
+  const src = path.join(uploadsDir, m[1]);
+  if (!fs.existsSync(src)) return res.status(404).json({ error: 'Fichier introuvable' });
+  const outName = crypto.randomUUID() + '.mp3';
+  const out = path.join(uploadsDir, outName);
+  const p = spawn('ffmpeg', ['-y', '-i', src, '-vn', '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-codec:a', 'libmp3lame', '-q:a', '3', out], { stdio: 'ignore' });
+  const timer = setTimeout(() => p.kill('SIGKILL'), 120000);
+  p.on('error', () => { clearTimeout(timer); res.status(500).json({ error: 'ffmpeg a echoue' }); });
+  p.on('close', (code) => {
+    clearTimeout(timer);
+    if (code === 0 && fs.existsSync(out)) res.json({ url: '/uploads/' + outName });
+    else { try { fs.unlinkSync(out); } catch (e) { /* ignore */ } res.status(500).json({ error: 'Normalisation impossible' }); }
+  });
 });
 
 // ---- Banque de sons (Freesound) : cle cote serveur (FREESOUND_API_KEY ou saisie dans l'app), licence CC0 uniquement ----
@@ -2694,6 +2732,7 @@ function persistFinishedSession() {
   }
   const shareToken = crypto.randomUUID();
   const gameId = insertGame.run(sessionStartedAt, Date.now(), JSON.stringify(sessionPlayedEpreuveNames), shareToken).lastInsertRowid;
+  if (game.scenario && game.scenario.name) db.prepare('UPDATE games SET scenario_name=? WHERE id=?').run(String(game.scenario.name).slice(0, 200), gameId);
   teams.forEach((teamName) => {
     insertGameTeam.run(gameId, teamName, teamScores[teamName] || 0);
   });

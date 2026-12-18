@@ -2097,3 +2097,5 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 #atelierModal .atTrashBox{ width:min(560px,100%); max-height:80vh; }
 #atelierModal .atTrashList{ list-style:none; margin:0; padding:0; overflow:auto; }
 #atelierModal .atTrashList li{ display:flex; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
+#atelierModal .atLabel{ color:var(--sand,#FF934F); }
+#atelierModal .atTagFilter{ display:flex; gap:6px; flex-wrap:wrap; padding-bottom:6px; }
