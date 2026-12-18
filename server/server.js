@@ -2095,7 +2095,7 @@ function broadcastState() {
 // Evenements Socket.IO que les joueurs (telephones) et le projecteur ont le droit d'emettre : tout le reste est du
 // pilotage de la partie, reserve a l'animateur. Derriere la passerelle, la poignee de main porte le cookie de session
 // de la passerelle, que identify(req) (fourni par attachToServer) transforme en { user, role }.
-const SOCKET_PUBLIC_EVENTS = new Set(['register-role', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'disconnect']);
+const SOCKET_PUBLIC_EVENTS = new Set(['embed-error', 'register-role', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'disconnect']);
 let gatewayIdentify = null;
 
 function registerSocketHandlers() {
@@ -2640,6 +2640,10 @@ io.on('connection', (socket) => {
     broadcastState();
   });
 
+  // Le lecteur integre (YouTube/Spotify) de l'ecran qui joue le son a echoue : on previent l'animateur.
+  socket.on('embed-error', (code) => {
+    for (const [id, sk] of io.sockets.sockets) if (socketRoles.get(id) === 'control') sk.emit('embed-error', { code: String(code || '').slice(0, 20) });
+  });
   socket.on('set-media-playing', (playing) => {
     if (typeof playing !== 'boolean') return;
     game.mediaPlaying = playing;

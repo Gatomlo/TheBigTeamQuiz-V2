@@ -872,6 +872,12 @@ function embedMarkReady(e){
   e.ready = true;
   if(lastBuzzState) syncMediaPlayback(lastBuzzState);
 }
+// Message clair pour l'animateur quand le lecteur YouTube refuse la video (codes de l'API IFrame).
+function embedErrorToast(code){
+  code = String(code);
+  var why = { '2': 'lien invalide', '5': 'erreur du lecteur', '100': 'vidéo introuvable, privée ou supprimée', '101': 'l\'intégration est interdite par son propriétaire', '150': 'l\'intégration est interdite par son propriétaire' }[code] || 'lecture refusée';
+  showToast('La musique de cette question ne démarre pas : ' + why + '. Changez le lien dans l\'Atelier (éditeur de question › lien YouTube).', 'error');
+}
 function setupEmbed(q){
   var key = q.id + '|' + q.media_url + '|' + (q.media_start || 0);
   if(embed && embed.key === key) return;
@@ -888,7 +894,7 @@ function setupEmbed(q){
         events: {
           onReady: function(){ embedMarkReady(e); },
           onStateChange: function(ev){ if(embed === e && ev.data === 1) embedReportPlaying(); },
-          onError: function(){ if(APP_MODE === 'control') showToast('Cette video YouTube ne peut pas etre lue (integration interdite ou video supprimee).', 'error'); }
+          onError: function(ev){ if(buzzSocket && APP_MODE !== 'control') buzzSocket.emit('embed-error', ev && ev.data); if(APP_MODE === 'control') embedErrorToast(ev && ev.data); }
         }
       });
     } else {
@@ -1590,6 +1596,7 @@ function loadBuzzClient(){
     handleBuzzState(state);
   });
   buzzSocket.on('fx', onFxEvent);
+  buzzSocket.on('embed-error', function(d){ if(APP_MODE === 'control') embedErrorToast(d && d.code); });
 }
 loadBuzzClient();
 
