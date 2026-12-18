@@ -651,6 +651,7 @@
                     <button type="button" class="atChip" aria-pressed="false" data-c="culture_e">Culture E</button>
                   </div>
                 </div>
+                <div class="atPad atFilterRow"><label class="atCheck"><input type="checkbox" id="atOnlyIncomplete"> À compléter seulement</label></div>
                 <ul id="epreuvesList" class="atLib"></ul>
                 <div class="atPad atBorderTop atStack">
                   <button id="togglePlaylistImportButton" type="button" class="atBtn">Importer une playlist YouTube / Spotify</button>
@@ -726,6 +727,13 @@
                   <div class="atRowEnd"><button id="deleteEpreuveButton" type="button" class="atBtn atDel atSm">Supprimer l'épreuve</button></div>
                 </div>
 
+                <div class="atQBar" id="atQSearchBox" hidden>
+                  <input type="search" class="form-control form-control-sm" id="atQSearch" placeholder="Chercher dans les questions et réponses…" aria-label="Chercher dans les questions">
+                  <div class="atChips" id="atQFilter">
+                    <button type="button" class="atChip" aria-pressed="true" data-f="all">Toutes</button>
+                    <button type="button" class="atChip" aria-pressed="false" data-f="missing">Réponse manquante</button>
+                  </div>
+                </div>
                 <div id="questionsList" role="list"></div>
 
                 <div class="atQuick">

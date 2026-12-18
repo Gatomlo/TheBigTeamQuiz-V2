@@ -2273,6 +2273,13 @@ let currentEpreuveId = null;
 let currentEpreuves = [];
 let currentQuestionId = null;
 var atCat = 'all';
+var atOnlyIncomplete = false;
+function completionRing(e, miss){
+  var n = e.questions.length; if(!n) return '<span class="atRing atRingEmpty" title="Aucune question">–</span>';
+  var pct = Math.round((n - miss) * 100 / n);
+  return '<span class="atRing' + (miss ? ' atRingWarn' : ' atRingOk') + '" style="--p:' + pct + '" title="' +
+    (miss ? plural(miss, 'réponse manquante', 'réponses manquantes') : 'Toutes les réponses sont renseignées') + '">' + (miss ? miss : '✓') + '</span>';
+}
 var atPreviewMode = 'display';
 var atOpts = [];      // choix QCM en cours d'edition (peut contenir des lignes vides)
 var atCorrect = -1;   // index de la bonne reponse dans atOpts
@@ -2497,7 +2504,8 @@ function renderEpreuvesList(){
   var $list = $('#epreuvesList');
   var query = ($('#epreuveSearchInput').val() || '').trim().toLowerCase();
   var filtered = currentEpreuves.filter(function(e){
-    return (atCat === 'all' || normCategory(e.category) === atCat) && e.name.toLowerCase().indexOf(query) !== -1;
+    return (atCat === 'all' || normCategory(e.category) === atCat) && e.name.toLowerCase().indexOf(query) !== -1 &&
+      (!atOnlyIncomplete || missingAnswers(e) > 0);
   });
   if(!filtered.length){
     $list.html('<li class="atNone">Aucune épreuve ne correspond.</li>');
@@ -2508,7 +2516,7 @@ function renderEpreuvesList(){
     return '<li tabindex="0" data-id="' + e.id + '"' + (e.id === currentEpreuveId ? ' aria-current="true"' : '') + '>' +
       '<span class="atDot c-' + normCategory(e.category) + '"></span>' +
       '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + (modeIsActive(e.mode_settings) ? ' · 🎮 ' + escapeHtml(modeSummary(e.mode_settings)) : '') + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
-      '<span class="atCnt">' + (miss ? '<span class="atTag atWarn" title="' + plural(miss, 'réponse manquante', 'réponses manquantes') + '">⚠ ' + miss + '</span> ' : '') + e.questions.length + ' q.</span></li>';
+      '<span class="atCnt">' + completionRing(e, miss) + '<span>' + e.questions.length + ' q.</span></span></li>';
   }).join(''));
 }
 $('#epreuvesList').on('click keydown', 'li[data-id]', function(ev){
@@ -2518,6 +2526,7 @@ $('#epreuvesList').on('click keydown', 'li[data-id]', function(ev){
   atFlush().then(function(){ selectEpreuve(id); });
 });
 $('#epreuveSearchInput').on('input', renderEpreuvesList);
+$('#atOnlyIncomplete').on('change', function(){ atOnlyIncomplete = this.checked; renderEpreuvesList(); });
 $('#atCatFilter').on('click', '.atChip', function(){
   atCat = $(this).attr('data-c');
   $('#atCatFilter .atChip').attr('aria-pressed', 'false');
@@ -2641,30 +2650,87 @@ $('#duplicateEpreuveButton').on('click', function(){
 });
 
 // ---- Liste des questions ----
+var atQSearch = '';
+var atDurations = {};
+function qMediaPath(q){ return q.audio_path || q.video_path || ''; }
+function fmtDur(sec){ sec = Math.round(sec); return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2); }
+function atLoadDuration(path){
+  if(!path || atDurations[path] !== undefined) return;
+  atDurations[path] = null;
+  var a = new Audio(); a.preload = 'metadata';
+  a.addEventListener('loadedmetadata', function(){
+    if(isFinite(a.duration)){ atDurations[path] = a.duration; $('#questionsList .atQDur[data-path="' + path.replace(/"/g, '') + '"]').text(fmtDur(a.duration)); }
+  });
+  a.src = mediaUrl(path);
+}
 function renderQuestionsList(){
   var e = curEpreuve(); if(!e) return;
   var $list = $('#questionsList');
+  $('#atQSearchBox').prop('hidden', e.questions.length < 6);
   if(!e.questions.length){
     $list.html('<div class="atEmptyBox">Cette épreuve n\'a pas encore de question. Utilisez l\'ajout rapide ci-dessous.</div>');
     return;
   }
-  $list.html(e.questions.map(function(q, i){
-    var hasAnswer = qHasAnswer(e, q);
-    var answerLine = hasAnswer
-      ? 'Réponse : ' + escapeHtml((q.host_note || '').trim() || (q.qcm_options || [])[q.qcm_correct_index] || '')
-      : 'Réponse manquante';
+  var needle = atQSearch.trim().toLowerCase();
+  var rows = e.questions.map(function(q, i){
+    var ans = (q.host_note || '').trim() || (q.qcm_options || [])[q.qcm_correct_index] || '';
+    return { q: q, i: i, ans: ans };
+  }).filter(function(r){
+    if(atQFilter === 'missing' && qHasAnswer(e, r.q)) return false;
+    if(!needle) return true;
+    return (r.q.text + ' ' + r.ans + ' ' + (r.q.teaser || '') + ' ' + (r.q.audio_path || '')).toLowerCase().indexOf(needle) !== -1;
+  });
+  if(!rows.length){ $list.html('<div class="atEmptyBox">Aucune question ne correspond.</div>'); return; }
+  $list.html(rows.map(function(r){
+    var q = r.q, i = r.i, hasAnswer = qHasAnswer(e, q);
+    var path = qMediaPath(q);
+    var answerLine = hasAnswer ? 'Réponse : ' + escapeHtml(r.ans) : 'Réponse manquante';
+    var label = (q.text || (hasAnswer && path ? r.ans : '')) ? (q.text || r.ans) : questionLabel(q, i);
     var tags = (modeNeedsAnnounce(e.mode_settings) && !(q.teaser || '').trim() ? '<span class="atTag atWarn" title="Joker / pari : cette question n\'a pas d\'annonce">⚠ annonce</span>' : '') +
       (q.media_url ? '<span class="atTag">♪ lien</span>' : '') +
-      (q.audio_path ? '<span class="atTag">audio</span>' : '') +
       (q.video_path ? '<span class="atTag">vidéo</span>' : '') +
       (q.images.length ? '<span class="atTag">' + plural(q.images.length, 'image') + '</span>' : '');
+    var player = path
+      ? '<button type="button" class="atPlay" data-play="' + escapeHtml(path) + '" aria-label="Écouter" title="Écouter / arrêter">▶</button><span class="atQDur" data-path="' + escapeHtml(path) + '">' + (atDurations[path] ? fmtDur(atDurations[path]) : '') + '</span>'
+      : '';
+    if(path) atLoadDuration(path);
     return '<div class="atQRow" role="listitem" tabindex="0" draggable="true" data-question-id="' + q.id + '"' + (q.id === currentQuestionId ? ' aria-current="true"' : '') + '>' +
       '<span class="atGrip" title="Glisser pour réordonner">⋮⋮</span><span class="atQNum">' + (i + 1) + '</span>' +
-      '<div class="atGrow"><div class="atQText">' + escapeHtml(questionLabel(q, i)) + '</div><div class="atQAns' + (hasAnswer ? '' : ' atMiss') + '">' + answerLine + '</div></div>' +
-      '<div class="atQMeta">' + tags + '</div>' +
+      '<div class="atGrow"><div class="atQText">' + escapeHtml(label) + '</div><div class="atQAns' + (hasAnswer ? '' : ' atMiss') + '">' + answerLine + '</div></div>' +
+      '<div class="atQMeta">' + player + tags + '</div>' +
       '<span class="atMove"><button type="button" data-move="up" aria-label="Monter">↑</button><button type="button" data-move="down" aria-label="Descendre">↓</button></span></div>';
   }).join(''));
+  syncPlayButtons();
 }
+var atQFilter = 'all';
+var atListAudio = null, atListPath = '';
+function syncPlayButtons(){
+  $('#questionsList .atPlay').each(function(){
+    var on = atListAudio && !atListAudio.paused && $(this).attr('data-play') === atListPath;
+    $(this).text(on ? '⏸' : '▶').toggleClass('on', !!on);
+  });
+}
+function atStopListAudio(){ if(atListAudio){ atListAudio.pause(); } syncPlayButtons(); }
+$('#questionsList').on('click', '.atPlay', function(ev){
+  ev.stopPropagation();
+  var path = $(this).attr('data-play');
+  if(atListAudio && atListPath === path && !atListAudio.paused){ atListAudio.pause(); syncPlayButtons(); return; }
+  if(atListAudio) atListAudio.pause();
+  atListPath = path;
+  atListAudio = new Audio(mediaUrl(path));
+  atListAudio.addEventListener('ended', syncPlayButtons);
+  atListAudio.addEventListener('pause', syncPlayButtons);
+  atListAudio.addEventListener('error', function(){ atStatus('Lecture impossible : fichier introuvable'); syncPlayButtons(); });
+  var p = atListAudio.play(); if(p && p.catch) p.catch(function(){ atStatus('Lecture impossible'); });
+  syncPlayButtons();
+});
+$('#atelierModal').on('hidden.bs.modal', atStopListAudio);
+$('#atQSearch').on('input', function(){ atQSearch = $(this).val(); renderQuestionsList(); });
+$('#atQFilter').on('click', '.atChip', function(){
+  atQFilter = $(this).attr('data-f');
+  $('#atQFilter .atChip').attr('aria-pressed', 'false'); $(this).attr('aria-pressed', 'true');
+  renderQuestionsList();
+});
 $('#questionsList').on('click keydown', '.atQRow', function(ev){
   if(ev.type === 'keydown' && ev.key !== 'Enter') return;
   if($(ev.target).closest('[data-move]').length) return;

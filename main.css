@@ -2032,3 +2032,19 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 #atelierModal .atPlayerVideo{max-height:260px;background:#000;border-radius:6px}
 #atelierModal .atUrlPreview{margin-top:8px}
 #atelierModal .atUrlFrame{width:100%;height:232px;border:0;border-radius:8px}
+
+/* ---- Atelier : anneau de completion, lecteur dans la liste, recherche ---- */
+#atelierModal .atRing{ --p:100; display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; font-size:11px; font-weight:800; margin-right:6px;
+  background:conic-gradient(var(--ring,#4B967D) calc(var(--p) * 1%), rgba(128,128,128,.25) 0); position:relative; color:var(--ink); }
+#atelierModal .atRing::before{ content:""; position:absolute; inset:3px; border-radius:50%; background:var(--surface); z-index:-1; }
+#atelierModal .atRing{ isolation:isolate; }
+#atelierModal .atRingWarn{ --ring:#E0701F; }
+#atelierModal .atRingEmpty{ background:none; color:var(--muted); }
+#atelierModal .atRingEmpty::before{ display:none; }
+#atelierModal .atFilterRow{ padding-top:0; padding-bottom:6px; }
+#atelierModal .atQBar{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:8px 14px; border-bottom:1px solid var(--line); }
+#atelierModal .atQBar input{ flex:1 1 220px; }
+#atelierModal .atPlay{ border:0; border-radius:50%; width:30px; height:30px; background:var(--pb); color:#fff; font-size:13px; cursor:pointer; flex:none; }
+#atelierModal .atPlay.on{ background:var(--ok,#4B967D); }
+#atelierModal .atQDur{ font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:34px; }
+#atelierModal .atQMeta{ align-items:center; }
