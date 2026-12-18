@@ -626,6 +626,15 @@
     <div class="modal fade" id="atelierModal" tabindex="-1" role="dialog" aria-labelledby="atelierTitle" aria-hidden="true">
       <div class="modal-dialog modal-fullscreen" role="document">
         <div class="modal-content atelier">
+          <div id="atImportChoice" class="atChoice" hidden role="dialog" aria-modal="true" aria-labelledby="atImportChoiceTitle">
+      <div class="atChoiceBox">
+        <h3 id="atImportChoiceTitle">Importer une archive</h3>
+        <p class="atHelp" id="atImportChoiceFile"></p>
+        <label class="atRadio"><input type="radio" name="atImportMode" value="skip" checked> <span><b>Ajouter ce qui manque</b><br><small>Les épreuves/scénarios déjà présents (même nom) sont conservés tels quels.</small></span></label>
+        <label class="atRadio"><input type="radio" name="atImportMode" value="replace"> <span><b>Mettre à jour</b><br><small>Remplace les épreuves/scénarios de même nom (questions et déroulé écrasés).</small></span></label>
+        <label class="atRadio"><input type="radio" name="atImportMode" value="copy"> <span><b>Créer des copies</b><br><small>Les doublons sont ajoutés sous un autre nom (« Nom (2) »).</small></span></label>
+        <div class="atRow atRowEnd"><button type="button" class="atBtn" id="atImportChoiceCancel">Annuler</button><button type="button" class="atBtn atPri" id="atImportChoiceGo">Analyser l'archive</button></div>
+      </div></div>
           <div class="atTop">
             <span class="atBrand" id="atelierTitle">Atelier</span>
             <div class="atTabs" role="tablist" aria-label="Sections">
@@ -640,7 +649,19 @@
             <!-- ===== Epreuves ===== -->
             <section id="atelierEp" class="atCols atEp">
               <aside class="atPanel">
-                <header><h2>Épreuves</h2><button id="newEpreuveButton" type="button" class="atBtn atPri atSm">+ Nouvelle</button></header>
+                <header><h2>Épreuves</h2>
+                  <div class="atRow">
+                    <div class="atMenu"><button type="button" class="atBtn atPri atSm" data-menu aria-haspopup="true" aria-expanded="false">+ Nouvelle ▾</button>
+                      <div class="atMenuList" hidden role="menu">
+                        <button type="button" id="newEpreuveButton" role="menuitem">Épreuve vide</button>
+                        <button type="button" id="togglePlaylistImportButton" role="menuitem">Depuis une playlist YouTube / Spotify…</button>
+                        <button type="button" id="atImportButton" role="menuitem">Depuis une archive (.zip / .json)…</button>
+                      </div></div>
+                    <div class="atMenu"><button type="button" class="atBtn atSm" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Autres actions" title="Autres actions">⋯</button>
+                      <div class="atMenuList atRight" hidden role="menu">
+                        <button type="button" id="atExportAllButton" role="menuitem">⬇ Tout exporter (épreuves + scénarios)</button>
+                      </div></div>
+                  </div></header>
                 <div class="atPad">
                   <input type="text" class="form-control form-control-sm" id="epreuveSearchInput" placeholder="Rechercher une épreuve…" aria-label="Rechercher une épreuve">
                   <div class="atChips" id="atCatFilter">
@@ -652,10 +673,7 @@
                   </div>
                 </div>
                 <div class="atPad atFilterRow"><label class="atCheck"><input type="checkbox" id="atOnlyIncomplete"> À compléter seulement</label></div>
-                <ul id="epreuvesList" class="atLib"></ul>
-                <div class="atPad atBorderTop atStack">
-                  <button id="togglePlaylistImportButton" type="button" class="atBtn">Importer une playlist YouTube / Spotify</button>
-                  <div id="playlistImportBlock" class="atImport" hidden>
+                <div class="atPad"><div id="playlistImportBlock" class="atImport" hidden>
                     <input type="url" class="form-control form-control-sm" id="playlistUrlInput" placeholder="Lien de playlist YouTube ou Spotify">
                     <input type="text" class="form-control form-control-sm" id="playlistNameInput" placeholder="Nom de l'épreuve (optionnel)">
                     <div class="atTwo">
@@ -676,19 +694,9 @@
                     <label class="atCheck"><input type="checkbox" id="playlistShuffleInput" checked> Mélanger l'ordre</label>
                     <button id="importPlaylistButton" type="button" class="atBtn atPri">Générer l'épreuve</button>
                     <div class="atHelp">Une question par morceau ; la réponse (artiste — titre) est pour l'animateur uniquement.</div>
-                  </div>
-                  <button id="duplicateEpreuveButton" type="button" class="atBtn">Dupliquer l'épreuve sélectionnée</button>
-                  <div class="atXfer">
-                    <div class="atMini">Échanger avec une autre plateforme</div>
-                    <button id="atExportEpreuveButton" type="button" class="atBtn">⬇ Exporter l'épreuve sélectionnée</button>
-                    <button id="atExportAllButton" type="button" class="atBtn">⬇ Tout exporter (épreuves + scénarios)</button>
-                    <button id="atImportButton" type="button" class="atBtn">⬆ Importer une archive (.zip / .json)</button>
-                    <label class="atCheck"><input type="checkbox" id="atImportCopy"> Créer aussi les doublons (sous un autre nom)</label>
-                    <label class="atCheck"><input type="checkbox" id="atImportReplace"> Mettre à jour : remplacer les épreuves/scénarios de même nom</label>
-                    <input type="file" id="atImportFile" accept=".zip,.json,application/zip,application/json" hidden>
-                    <div class="atHelp">Archive = <code>quiz.json</code> + dossier <code>medias/</code>. Un scénario importé crée les épreuves qui manquent.</div>
-                  </div>
-                </div>
+                  </div></div>
+                <ul id="epreuvesList" class="atLib"></ul>
+                <input type="file" id="atImportFile" accept=".zip,.json,application/zip,application/json" hidden>
               </aside>
 
               <div class="atPanel" id="atEpMain" hidden>
@@ -696,9 +704,16 @@
                   <div class="atGrow">
                     <h2 id="atEpTitle"></h2>
                     <div id="atEpTags" class="atChips"></div>
-                    <div id="atEpDesc" class="atDesc atDescFull" hidden></div>
+                    <textarea id="atEpDescEdit" class="atDescEdit" rows="1" maxlength="500" placeholder="＋ Ajouter un descriptif (visible de l'animateur seulement)" aria-label="Descriptif de l'épreuve"></textarea>
                   </div>
-                  <button id="atToggleSettings" type="button" class="atBtn atSm" aria-expanded="false">Réglages de l'épreuve</button>
+                  <div class="atRow">
+                    <button id="atToggleSettings" type="button" class="atBtn atSm" aria-expanded="false">⚙ Réglages</button>
+                    <div class="atMenu"><button type="button" class="atBtn atSm" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Autres actions" title="Autres actions">⋯</button>
+                      <div class="atMenuList atRight" hidden role="menu">
+                        <button type="button" id="duplicateEpreuveButton" role="menuitem">Dupliquer l'épreuve</button>
+                        <button type="button" id="atExportEpreuveButton" role="menuitem">⬇ Exporter l'épreuve</button>
+                      </div></div>
+                  </div>
                 </header>
                 <div id="epreuveForm" class="atSettings" hidden>
                   <div class="atTwo">
@@ -831,8 +846,11 @@
                   <div class="atRow">
                     <button id="newScenarioButton" type="button" class="atBtn atSm">+ Nouveau</button>
                     <button id="atScDuplicate" type="button" class="atBtn atSm">Dupliquer</button>
-                    <button id="atScExport" type="button" class="atBtn atSm" title="Exporter ce scénario et ses épreuves">⬇ Exporter</button>
-                    <button id="atScImport" type="button" class="atBtn atSm" title="Importer une archive (.zip / .json)">⬆ Importer</button>
+                    <div class="atMenu"><button type="button" class="atBtn atSm" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Autres actions" title="Autres actions">⋯</button>
+                      <div class="atMenuList atRight" hidden role="menu">
+                        <button id="atScExport" type="button" role="menuitem">⬇ Exporter ce scénario et ses épreuves</button>
+                        <button id="atScImport" type="button" role="menuitem">⬆ Importer une archive…</button>
+                      </div></div>
                     <button id="atScLaunch" type="button" class="atBtn atPri atSm">Lancer</button>
                   </div>
                 </header>

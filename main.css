@@ -2035,7 +2035,7 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 
 /* ---- Atelier : anneau de completion, lecteur dans la liste, recherche ---- */
 #atelierModal .atRing{ --p:100; display:inline-grid; place-items:center; width:26px; height:26px; border-radius:50%; font-size:11px; font-weight:800; margin-right:6px;
-  background:conic-gradient(var(--ring,#4B967D) calc(var(--p) * 1%), rgba(128,128,128,.25) 0); position:relative; color:var(--ink); }
+  background:conic-gradient(var(--ring,#4B967D) calc(var(--p) * 1%), rgba(128,128,128,.25) 0); position:relative; color:var(--fg); }
 #atelierModal .atRing::before{ content:""; position:absolute; inset:3px; border-radius:50%; background:var(--surface); z-index:-1; }
 #atelierModal .atRing{ isolation:isolate; }
 #atelierModal .atRingWarn{ --ring:#E0701F; }
@@ -2048,3 +2048,20 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 #atelierModal .atPlay.on{ background:var(--ok,#4B967D); }
 #atelierModal .atQDur{ font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; min-width:34px; }
 #atelierModal .atQMeta{ align-items:center; }
+
+/* ---- Atelier : menus deroulants et choix d'import ---- */
+#atelierModal .atMenu{ position:relative; display:inline-block; }
+#atelierModal .atMenuList{ position:absolute; top:calc(100% + 4px); left:0; min-width:260px; z-index:50; background:var(--surface); border:1px solid var(--line); border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.25); padding:4px; }
+#atelierModal .atMenuList.atRight{ left:auto; right:0; }
+#atelierModal .atMenuList[hidden]{ display:none; }
+#atelierModal .atMenuList button{ display:block; width:100%; text-align:left; background:none; border:0; padding:9px 12px; border-radius:7px; color:var(--fg); font:inherit; cursor:pointer; }
+#atelierModal .atMenuList button:hover, #atelierModal .atMenuList button:focus-visible{ background:rgba(255,147,79,.18); outline:0; }
+#atelierModal .atChoice{ position:fixed; inset:0; z-index:2000; background:rgba(0,0,0,.55); display:grid; place-items:center; padding:16px; }
+#atelierModal .atChoice[hidden]{ display:none; }
+#atelierModal .atChoiceBox{ background:var(--surface,#F1E4C8); color:var(--fg,#2A1D15); border-radius:14px; padding:20px; width:min(480px,100%); display:flex; flex-direction:column; gap:10px; }
+#atelierModal .atChoiceBox h3{ margin:0; font-family:var(--f-display,inherit); font-size:28px; }
+#atelierModal .atChoiceBox .atRadio{ display:flex; gap:10px; align-items:flex-start; padding:10px; border:1px solid var(--line,#0002); border-radius:10px; cursor:pointer; }
+#atelierModal .atChoiceBox .atRadio:has(input:checked){ border-color:var(--pb,#FF934F); background:rgba(255,147,79,.14); }
+#atelierModal .atChoiceBox .atRowEnd{ justify-content:flex-end; }
+#atelierModal .atDescEdit{ width:100%; border:1px dashed transparent; background:transparent; color:var(--muted); font:inherit; font-size:13px; padding:3px 6px; margin-top:4px; resize:none; border-radius:6px; overflow:hidden; }
+#atelierModal .atDescEdit:hover, #atelierModal .atDescEdit:focus{ border-color:var(--line); background:var(--surface-2); color:var(--fg); outline:0; }

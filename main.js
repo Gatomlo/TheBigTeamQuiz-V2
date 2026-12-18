@@ -2562,7 +2562,7 @@ function renderEpreuveHeader(){
   var e = curEpreuve(); if(!e) return;
   var miss = missingAnswers(e);
   $('#atEpTitle').text(e.name || 'Sans nom');
-  $('#atEpDesc').text(e.description || '').prop('hidden', !e.description);
+  var $d = $('#atEpDescEdit'); if(!$d.is(':focus')) $d.val(e.description || ''); atAutoGrow($d[0]);
   $('#atEpTags').html(
     '<span class="atTag"><span class="atDot c-' + normCategory(e.category) + '"></span>' + CATEGORY_LABELS[normCategory(e.category)] + '</span>' +
     '<span class="atTag at-' + e.response_type + '">' + RESPONSE_LABELS[e.response_type] + '</span>' +
@@ -2572,6 +2572,12 @@ function renderEpreuveHeader(){
     (modeNeedsAnnounce(e.mode_settings) && missingTeasers(e) ? '<span class="atTag atWarn">' + plural(missingTeasers(e), 'annonce manquante', 'annonces manquantes') + '</span>' : '') +
     (miss ? '<span class="atTag atWarn">' + plural(miss, 'réponse manquante', 'réponses manquantes') + '</span>' : ''));
 }
+function atAutoGrow(t){ if(!t) return; t.style.height = 'auto'; t.style.height = Math.min(120, t.scrollHeight) + 'px'; }
+$('#atEpDescEdit').on('input', function(){
+  atAutoGrow(this);
+  $('#epreuveDescriptionInput').val(this.value);
+  onEpreuveSettingsInput();
+});
 $('#atToggleSettings').on('click', function(){
   var open = $('#epreuveForm').prop('hidden');
   $('#epreuveForm').prop('hidden', !open);
@@ -3781,8 +3787,16 @@ $('#atScExport').on('click', function(){
   var s = curScenario(); if(!s){ showToast('Sélectionnez un scénario.', 'error'); return; }
   atFlush(); atDownload('/api/export?scenarios=' + s.id, 'scenario-' + atSlug(s.name) + '.zip');
 });
-$('#atImportReplace').on('change', function(){ if(this.checked) $('#atImportCopy').prop('checked', false); });
-$('#atImportCopy').on('change', function(){ if(this.checked) $('#atImportReplace').prop('checked', false); });
+// Menus deroulants « Nouvelle ▾ » / « ⋯ » de l'Atelier
+$('#atelierModal').on('click', '[data-menu]', function(ev){
+  ev.stopPropagation();
+  var $list = $(this).siblings('.atMenuList'), open = $list.prop('hidden');
+  $('#atelierModal .atMenuList').prop('hidden', true); $('#atelierModal [data-menu]').attr('aria-expanded', 'false');
+  $list.prop('hidden', !open); $(this).attr('aria-expanded', String(open));
+});
+$('#atelierModal').on('click', '.atMenuList button', function(){ $('#atelierModal .atMenuList').prop('hidden', true); $('#atelierModal [data-menu]').attr('aria-expanded', 'false'); });
+$(document).on('click', function(){ $('#atelierModal .atMenuList').prop('hidden', true); });
+$(document).on('keydown', function(ev){ if(ev.key === 'Escape') $('#atelierModal .atMenuList').prop('hidden', true); });
 $('#atImportButton, #atScImport').on('click', function(){ $('#atImportFile').val('').trigger('click'); });
 // Fenetre plein ecran de progression d'import. L'envoi est suivi en pourcentage (XMLHttpRequest) ; le traitement par
 // le serveur, d'une duree inconnue, est une barre animee. Fermer la page pendant l'envoi annule tout proprement (le
@@ -3841,9 +3855,19 @@ function atReloadAfterImport(){
     loadScenariosList();
   });
 }
+var atImportPending = null;
 $('#atImportFile').on('change', function(){
   var file = this.files && this.files[0]; if(!file) return;
-  var conflict = $('#atImportReplace').is(':checked') ? 'replace' : ($('#atImportCopy').is(':checked') ? 'copy' : 'skip');
+  atImportPending = file;
+  $('#atImportChoiceFile').text('Fichier : ' + file.name + ' (' + (file.size / 1048576).toFixed(1) + ' Mo)');
+  $('#atImportChoice input[value=skip]').prop('checked', true);
+  $('#atImportChoice').prop('hidden', false);
+});
+$('#atImportChoiceCancel').on('click', function(){ atImportPending = null; $('#atImportChoice').prop('hidden', true); });
+$('#atImportChoiceGo').on('click', function(){
+  var file = atImportPending; if(!file) return;
+  var conflict = $('#atImportChoice input[name=atImportMode]:checked').val() || 'skip';
+  $('#atImportChoice').prop('hidden', true); atImportPending = null;
   atStatus('Analyse de l\'archive…');
   file.arrayBuffer().then(function(buf){
     return atPostImport(buf, '?dry=1&conflict=' + conflict, 'Analyse de l\'archive…').then(function(preview){
