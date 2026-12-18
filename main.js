@@ -2870,7 +2870,7 @@ $('#questionTeaserInput').on('input', function(){
   saveQuestionLater(); renderQuestionsList(); renderEpreuveHeader(); renderPreview();
 });
 $('#questionHintInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.hint = $(this).val(); saveQuestionLater(); });
-$('#questionMediaUrlInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_url = $(this).val().trim(); saveQuestionLater(); renderPreview(); });
+$('#questionMediaUrlInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_url = $(this).val().trim(); saveQuestionLater(); renderPreview(); renderUrlPreview(); });
 $('#questionMediaStartInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_start = parseInt($(this).val(), 10) || null; saveQuestionLater(); });
 
 // Medias : fichiers deposes ou choisis, envoyes aussitot ; chaque type a sa place
@@ -2882,10 +2882,29 @@ function renderAttached(){
   q.images.forEach(function(u, i){
     items.push('<div class="atAttached"><img src="' + escapeHtml(BUZZ_SERVER_URL + u) + '" alt="" class="atThumb"><span class="atGrow">Image ' + (i + 1) + '</span><button type="button" class="atX" data-rm="img" data-i="' + i + '" aria-label="Retirer l\'image ' + (i + 1) + '">✕</button></div>');
   });
-  if(q.audio_path) items.push('<div class="atAttached"><span class="atTag">Audio</span><span class="atGrow">' + escapeHtml(q.audio_path.split('/').pop()) + '</span><button type="button" class="atX" data-rm="audio" aria-label="Retirer l\'audio">✕</button></div>');
-  if(q.video_path) items.push('<div class="atAttached"><span class="atTag">Vidéo</span><span class="atGrow">' + escapeHtml(q.video_path.split('/').pop()) + '</span><button type="button" class="atX" data-rm="video" aria-label="Retirer la vidéo">✕</button></div>');
+  // Lecteurs integres : l'animateur ecoute / regarde le fichier sans quitter l'edition.
+  if(q.audio_path) items.push('<div class="atAttached atMediaRow"><span class="atTag">Audio</span><span class="atGrow">' + escapeHtml(q.audio_path.split('/').pop()) + '</span><button type="button" class="atX" data-rm="audio" aria-label="Retirer l\'audio">✕</button>' +
+    '<audio class="atPlayer" controls preload="metadata" src="' + escapeHtml(BUZZ_SERVER_URL + q.audio_path) + '"></audio></div>');
+  if(q.video_path) items.push('<div class="atAttached atMediaRow"><span class="atTag">Vidéo</span><span class="atGrow">' + escapeHtml(q.video_path.split('/').pop()) + '</span><button type="button" class="atX" data-rm="video" aria-label="Retirer la vidéo">✕</button>' +
+    '<video class="atPlayer atPlayerVideo" controls preload="metadata" playsinline src="' + escapeHtml(BUZZ_SERVER_URL + q.video_path) + '"></video></div>');
   $('#atAttached').html(items.join(''));
+  renderUrlPreview();
 }
+// Lien YouTube / Spotify : lecteur integre a la demande (pas de chargement tant qu'on n'a pas clique).
+function renderUrlPreview(){
+  var q = curQuestion(), emb = q && q.media_url ? parseEmbedUrl(q.media_url) : null;
+  var $p = $('#atUrlPreview');
+  if(!emb){ $p.prop('hidden', true).html(''); return; }
+  $p.prop('hidden', false).html('<button type="button" class="atBtn atSm" id="atUrlPlay">▶ Écouter l\'extrait (' + (emb.provider === 'youtube' ? 'YouTube' : 'Spotify') + ')</button>' +
+    '<span class="atHelp"> Sur l\'écran de jeu, le son seul est diffusé : aucune image.</span>');
+}
+$(document).on('click', '#atUrlPlay', function(){
+  var q = curQuestion(), emb = q && q.media_url ? parseEmbedUrl(q.media_url) : null; if(!emb) return;
+  var src = emb.provider === 'youtube'
+    ? 'https://www.youtube-nocookie.com/embed/' + emb.id + '?autoplay=1&rel=0' + (q.media_start ? '&start=' + parseInt(q.media_start, 10) : '')
+    : 'https://open.spotify.com/embed/track/' + emb.id;
+  $('#atUrlPreview').html('<iframe class="atUrlFrame" src="' + escapeHtml(src) + '" allow="autoplay; encrypted-media" allowfullscreen title="Aperçu du lien"></iframe>');
+});
 $('#atAttached').on('click', '[data-rm]', function(){
   var q = curQuestion(); if(!q) return;
   var kind = $(this).attr('data-rm');

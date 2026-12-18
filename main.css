@@ -2026,3 +2026,9 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 .atImportPct{font-size:2.2rem;font-weight:700;margin-top:10px}
 .atImportStep{font-size:1.05rem;opacity:.9;min-height:1.4em}
 .atImportWarn{margin:16px 0 0;font-size:.9rem;opacity:.75}
+
+#atelierModal .atMediaRow{flex-wrap:wrap}
+#atelierModal .atPlayer{flex:0 0 100%;width:100%;margin-top:6px}
+#atelierModal .atPlayerVideo{max-height:260px;background:#000;border-radius:6px}
+#atelierModal .atUrlPreview{margin-top:8px}
+#atelierModal .atUrlFrame{width:100%;height:232px;border:0;border-radius:8px}
