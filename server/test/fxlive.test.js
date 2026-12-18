@@ -1,0 +1,150 @@
+'use strict';
+// Effets d'ecran : bibliotheque, declenchement manuel, regles automatiques par scenario, export/import.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiz-fx-'));
+process.env.QUIZ_DATA_DIR = dir;
+process.env.MANAGER_PASSWORD = 'test-password';
+const { io: ioc } = require('socket.io-client');
+const app = require('../server');
+const { readZip } = require('../archive');
+
+let srv, base, ctl, phone, display;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function client(role) {
+  return new Promise((resolve, reject) => {
+    const s = ioc(base, { transports: ['websocket'], reconnection: false });
+    s.latest = null; s.fxs = [];
+    s.on('state', (st) => { s.latest = st; });
+    s.on('fx', (p) => s.fxs.push(p));
+    s.on('connect', () => { s.emit('register-role', role); resolve(s); });
+    s.on('connect_error', reject);
+  });
+}
+async function until(sock, pred, what) {
+  for (let i = 0; i < 150; i++) { if (sock.latest && pred(sock.latest)) return sock.latest; await sleep(20); }
+  assert.fail('Etat attendu non atteint : ' + what);
+}
+async function untilFx(sock, n, what) {
+  for (let i = 0; i < 150; i++) { if (sock.fxs.length >= n) return sock.fxs; await sleep(20); }
+  assert.fail('Effet attendu non recu : ' + what);
+}
+const api = (method, url, body) => fetch(base + url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json().then((j) => Object.assign(j, { _status: r.status })));
+const clear = () => [ctl, phone, display].forEach((s) => { s.fxs.length = 0; });
+
+test.before(async () => {
+  srv = http.createServer(app);
+  app.attachToServer(srv);
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${srv.address().port}`;
+  ctl = await client('control'); phone = await client('phone'); display = await client('display');
+});
+test.after(() => { [ctl, phone, display].forEach((s) => s && s.close()); srv.close(); fs.rmSync(dir, { recursive: true, force: true }); setImmediate(() => process.exit(0)); });
+
+test('bibliotheque : creation, liste, refus des urls dangereuses, suppression', async () => {
+  const bad = await api('POST', '/api/fx', { name: 'Mauvais', media: 'javascript:alert(1)' });
+  assert.equal(bad._status, 400);
+  const ok = await api('POST', '/api/fx', { name: 'Bravo GIF', media: 'https://exemple.test/bravo.gif', jingle: 'win', caption: 'Bravo {team}', duration: 3 });
+  assert.match(ok.key, /^fx-bravo-gif-/);
+  const list = await api('GET', '/api/fx');
+  assert.ok(list.builtin.length >= 11 && list.events.length >= 10);
+  const mine = list.library.find((e) => e.key === ok.key);
+  assert.deepEqual([mine.media_type, mine.duration, mine.jingle], ['image', 3000, 'win']);
+  await api('DELETE', '/api/fx/' + ok.key);
+  assert.equal((await api('GET', '/api/fx')).library.some((e) => e.key === ok.key), false);
+});
+
+test('declenchement manuel : projecteur et gestionnaire, telephones sur option', async () => {
+  clear();
+  ctl.emit('play-fx', { fx: 'confetti', caption: 'Bravo !' });
+  const got = await untilFx(display, 1, 'display');
+  assert.deepEqual([got[0].animation, got[0].jingle, got[0].caption], ['confetti', 'win', 'Bravo !']);
+  await untilFx(ctl, 1, 'control');
+  await sleep(150);
+  assert.equal(phone.fxs.length, 0, 'pas de telephone par defaut');
+  ctl.emit('play-fx', { fx: 'flash', phones: true });
+  await untilFx(phone, 1, 'phone');
+  ctl.emit('play-fx', { fx: 'inconnu' });
+  await sleep(150);
+  assert.equal(display.fxs.length, 2);
+});
+
+async function setupScenario(fx_rules, answerTeam) {
+  const { id: epId } = await api('POST', '/api/epreuves', { name: 'FX', response_type: 'qcm', default_points: 10, mode_settings: { mode: 'allfriends' } });
+  await api('POST', `/api/epreuves/${epId}/questions`, { text: 'Q', qcm_options: ['a', 'b'], qcm_correct_index: 0 });
+  const { id: scId } = await api('POST', '/api/scenarios', { name: 'SC-FX', epreuves: [{ epreuve_id: epId }], fx_rules });
+  ctl.emit('launch-scenario', scId);
+  await until(ctl, (s) => s.game.hasScenario && s.game.menuVisible, 'scenario');
+  ctl.emit('sync-teams', [{ name: 'A', value: 0 }, { name: 'B', value: 0 }]);
+  await until(ctl, (s) => s.teams.length === 2, 'equipes');
+  ctl.emit('launch-epreuve', epId);
+  await until(ctl, (s) => !s.game.menuVisible, 'epreuve');
+  clear();
+  ctl.emit('start-epreuve');
+  await until(ctl, (s) => s.game.epreuveStarted, 'demarree');
+  return { epId, scId };
+}
+
+test('regles automatiques : demarrage, premiere bonne reponse avec nom de l\'equipe, fin d\'epreuve', async () => {
+  await setupScenario({ enabled: true, rules: [
+    { event: 'epreuve-start', fx: 'jingle-drumroll' },
+    { event: 'first-correct', fx: 'confetti', caption: '🎉 {team} !' },
+    { event: 'epreuve-end', fx: 'jingle-fanfare' }
+  ] });
+  let fxs = await untilFx(display, 1, 'demarrage');
+  assert.equal(fxs[0].jingle, 'drumroll');
+  phone.emit('submit-answer', { team: 'B', value: 0 });
+  fxs = await untilFx(display, 2, 'premiere bonne reponse');
+  assert.deepEqual([fxs[1].event, fxs[1].caption], ['first-correct', '🎉 B !']);
+  ctl.emit('next-question');
+  fxs = await untilFx(display, 3, 'fin d\'epreuve');
+  assert.equal(fxs[2].event, 'epreuve-end');
+  assert.equal(ctl.latest.game.fxEnabled, true);
+});
+
+test('effets desactives : aucune regle jouee', async () => {
+  await setupScenario({ enabled: false, rules: [{ event: 'epreuve-start', fx: 'flash' }, { event: 'first-correct', fx: 'confetti' }] });
+  phone.emit('submit-answer', { team: 'A', value: 0 });
+  await until(ctl, (s) => s.teamScores.A === 10, 'points');
+  await sleep(200);
+  assert.equal(display.fxs.length, 0);
+  assert.equal(ctl.latest.game.fxEnabled, false);
+});
+
+test('regle limitee a une epreuve, changement de leader', async () => {
+  const { epId } = await setupScenario({ enabled: true, rules: [
+    { event: 'epreuve-start', fx: 'flash', epreuve: 999999 },
+    { event: 'leader-change', fx: 'stars', caption: '👑 {team}' }
+  ] });
+  await sleep(150);
+  assert.equal(display.fxs.length, 0, "regle d'une autre epreuve ignoree");
+  phone.emit('submit-answer', { team: 'A', value: 0 });
+  await until(ctl, (s) => s.teamScores.A === 10, 'A en tete');
+  assert.equal(display.fxs.length, 0, 'premier leader : pas de changement');
+  ctl.emit('sync-teams', [{ name: 'A', value: 10 }, { name: 'B', value: 30 }]);
+  const fxs = await untilFx(display, 1, 'changement de leader');
+  assert.equal(fxs[0].caption, '👑 B');
+  assert.ok(epId);
+});
+
+test('export / import : regles et effets personnalises conserves', async () => {
+  const { key } = await api('POST', '/api/fx', { name: 'Voyage', media: 'https://exemple.test/v.gif', jingle: 'fanfare' });
+  const { id: epId } = await api('POST', '/api/epreuves', { name: 'EX', response_type: 'qcm' });
+  const { id: scId } = await api('POST', '/api/scenarios', { name: 'SC-EXPORT', epreuves: [{ epreuve_id: epId }], fx_rules: { enabled: true, phones: true, rules: [{ event: 'wrong', fx: key, caption: 'Oups' }, { event: 'bet-won', fx: 'stars' }] } });
+  const zip = Buffer.from(await (await fetch(base + '/api/export?scenarios=' + scId)).arrayBuffer());
+  const doc = JSON.parse(readZip(zip).get('quiz.json').read().toString());
+  assert.equal(doc.fx.length, 1);
+  assert.equal(doc.scenarios[0].fx_rules.rules.length, 2);
+  await api('DELETE', '/api/scenarios/' + scId);
+  await api('DELETE', '/api/fx/' + key);
+  const rep = await fetch(base + '/api/import', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: zip }).then((r) => r.json());
+  assert.equal(rep.fx, 1);
+  const sc = (await api('GET', '/api/scenarios')).find((s) => s.name === 'SC-EXPORT');
+  assert.deepEqual([sc.fx_rules.enabled, sc.fx_rules.phones, sc.fx_rules.rules[0].fx], [true, true, key]);
+  assert.ok((await api('GET', '/api/fx')).library.some((e) => e.key === key));
+});

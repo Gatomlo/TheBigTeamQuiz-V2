@@ -92,3 +92,26 @@ test('import d\'un JSON seul, avertissements et refus des fichiers invalides', a
   const bad2 = await importRaw(Buffer.from('pas du json'));
   assert.ok(bad2.error);
 });
+
+test('suppression d\'un scenario avec ses epreuves : seules celles qui ne servent qu\'a lui, medias orphelins nettoyes', async () => {
+  const up = (name) => fetch(base + '/api/upload', { method: 'POST', body: (() => { const f = new FormData(); f.append('file', new Blob([Buffer.from(name)]), name + '.png'); return f; })() }).then((r) => r.json());
+  const mine = await up('exclusif'), shared = await up('partage');
+  const { id: e1 } = await api('POST', '/api/epreuves', { name: 'Seule a moi', response_type: 'qcm' });
+  const { id: e2 } = await api('POST', '/api/epreuves', { name: 'Partagee', response_type: 'qcm' });
+  await api('POST', `/api/epreuves/${e1}/questions`, { text: 'a', images: [mine.url] });
+  await api('POST', `/api/epreuves/${e2}/questions`, { text: 'b', images: [shared.url] });
+  const { id: s1 } = await api('POST', '/api/scenarios', { name: 'A supprimer', epreuves: [{ epreuve_id: e1 }, { epreuve_id: e2 }] });
+  const { id: s2 } = await api('POST', '/api/scenarios', { name: 'A garder', epreuves: [{ epreuve_id: e2 }] });
+  // sans l'option : seul le scenario disparait
+  const plain = await fetch(base + '/api/scenarios/' + (await api('POST', '/api/scenarios', { name: 'Simple', epreuves: [{ epreuve_id: e1 }] })).id, { method: 'DELETE' }).then((r) => r.json());
+  assert.deepEqual(plain.deletedEpreuves, []);
+  assert.ok((await api('GET', '/api/epreuves')).some((e) => e.id === e1));
+  const res = await fetch(base + '/api/scenarios/' + s1 + '?withEpreuves=1', { method: 'DELETE' }).then((r) => r.json());
+  assert.deepEqual([res.deletedEpreuves, res.keptEpreuves, res.deletedMedias], [['Seule a moi'], ['Partagee'], 1]);
+  const eps = await api('GET', '/api/epreuves');
+  assert.equal(eps.some((e) => e.id === e1), false);
+  assert.equal(eps.some((e) => e.id === e2), true);
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'public', mine.url)), false, 'media orphelin supprime');
+  assert.equal(fs.existsSync(path.join(__dirname, '..', 'public', shared.url)), true, 'media encore utilise conserve');
+  assert.ok((await api('GET', '/api/scenarios')).some((s) => s.id === s2));
+});

@@ -155,6 +155,21 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
   renvoyé par `/api/login` (`auth-control`), sinon les évènements de pilotage sont refusés (`unauthorized`).
   Désactivé par défaut (comportement historique).
 
+### Effets d'écran (animations, jingles, GIF)
+
+- **Module** `fx.js` (pur, testé dans `test/fx.test.js`, `test/fxlive.test.js`) : catalogue d'effets intégrés (confettis, feu d'artifice,
+  étoiles, flash, tremblement, pluie + 5 jingles synthétisés par le navigateur), événements du jeu, règles et messages.
+- **Boîte à effets** : événement `play-fx` `{ fx, caption, phones }` (gestionnaire) → évènement `fx` envoyé au projecteur, au
+  gestionnaire (qui ne le joue que sans projecteur connecté) et, si `phones`, aux téléphones. Touches 1 à 9 côté gestionnaire.
+- **Bibliothèque** : table `fx_library`, `GET/POST/PUT/DELETE /api/fx` (média image/GIF/vidéo et son via `/api/upload` ou lien `https://`
+  uniquement, animation et/ou jingle, durée, légende avec `{team}`). Incluse dans les exports d'archive quand un scénario l'utilise.
+- **Règles automatiques par scénario** (`scenarios.fx_rules` : `{ enabled, phones, rules: [{ event, fx, caption, epreuve }] }`) : le serveur
+  déclenche `fireFx(event, { team })` (anti-rafale 1,2 s) pour `epreuve-start`, `question-reveal`, `first-correct`, `correct`, `wrong`,
+  `bet-won`, `bet-lost`, `joker-played`, `life-lost`, `team-eliminated`, `last-standing`, `leader-change` (jamais si les scores sont masqués),
+  `epreuve-end`, `game-end`. Sans effets activés, les anciens sons du display (`displayFx`) restent en place.
+- **Suppression** : `DELETE /api/scenarios/:id?withEpreuves=1` supprime aussi les épreuves qui ne servent que dans ce scénario, leurs
+  questions et leurs médias devenus orphelins (les épreuves utilisées ailleurs sont conservées).
+
 ## Connexion centralisée (node-gateway) et sécurité de l'écran gestionnaire
 
 **Pont.** Monté derrière node-gateway, `GET /api/auth/gateway` répond `200` si la passerelle fournit `req.gateway` avec le droit `admin` sur cet outil (`204` sinon, et toujours `204` hors passerelle). `index.html` l'appelle au chargement de l'écran gestionnaire : un animateur connecté à la passerelle passe la porte sans mot de passe (sauf après une déconnexion volontaire de l'onglet). Fichier `server/gateway-bridge.js` = copie de `node-gateway/docs/gateway-bridge.js`. Test : `server/test/gateway-bridge.test.js` (`npm test` dans `server/`). `QUIZ_DATA_DIR` (facultatif) déplace `data/` pour les essais.

@@ -845,3 +845,33 @@ autoFullscreenInput.addEventListener('change', () => {
   input.checked = localStorage.getItem('a11yPhone') === '1';
   input.addEventListener('change', () => { localStorage.setItem('a11yPhone', input.checked ? '1' : '0'); apply(); });
 })();
+
+// ---- Effets d'ecran envoyes par l'animateur (uniquement si « aussi sur les telephones ») : flash, legende, petit jingle ----
+socket.on('fx', (p) => {
+  if (!p || !myTeam) return;
+  try {
+    if (p.caption || p.animation) {
+      const box = document.createElement('div');
+      box.className = 'phoneFx';
+      box.textContent = p.caption || '✨';
+      document.body.appendChild(box);
+      setTimeout(() => box.classList.add('out'), Math.max(600, Math.min(4000, p.duration || 2500)));
+      setTimeout(() => box.remove(), Math.max(1000, Math.min(4500, (p.duration || 2500) + 500)));
+    }
+    if (p.jingle || p.sound) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      const ctx = AC ? new AC() : null;
+      const seqs = { win: [659, 784, 988, 1319], fanfare: [523, 523, 659, 784], lose: [330, 247], drumroll: [196, 196, 196, 196], reveal: [523, 659, 784] };
+      const notes = seqs[p.jingle] || [];
+      if (ctx) notes.forEach((f, i) => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.frequency.value = f; g.gain.setValueAtTime(0.0001, ctx.currentTime + i * 0.15);
+        g.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + i * 0.15 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.15 + 0.3);
+        o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + i * 0.15); o.stop(ctx.currentTime + i * 0.15 + 0.35);
+      });
+      if (p.sound) new Audio(p.sound).play().catch(() => {});
+    }
+    if (navigator.vibrate) navigator.vibrate(120);
+  } catch (e) { /* un effet ne doit jamais perturber le jeu */ }
+});

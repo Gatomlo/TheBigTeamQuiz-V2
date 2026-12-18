@@ -7,6 +7,7 @@ const multer = require('multer');
 const playlist = require('./playlist');
 const gm = require('./gamemodes');
 const sim = require('./simulate');
+const fxMod = require('./fx');
 const transferFactory = require('./transfer');
 const gatewayBridge = require('./gateway-bridge');
 const { Server } = require('socket.io');
@@ -149,6 +150,10 @@ function ensureColumn(table, column, definition) {
   }
 }
 db.exec('CREATE TABLE IF NOT EXISTS game_snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL, saved_at INTEGER NOT NULL)'); // instantane de la partie en cours (reprise apres coupure)
+db.exec(`CREATE TABLE IF NOT EXISTS fx_library (
+  key TEXT PRIMARY KEY, name TEXT NOT NULL, media TEXT, sound TEXT, animation TEXT, jingle TEXT, duration INTEGER NOT NULL DEFAULT 4000, caption TEXT
+)`); // effets d'ecran personnalises (voir fx.js)
+ensureColumn('scenarios', 'fx_rules', 'TEXT'); // JSON : effets automatiques du scenario (voir fx.js normalizeRules)
 ensureColumn('epreuves', 'timer_enabled', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('epreuves', 'timer_seconds', 'INTEGER NOT NULL DEFAULT 30');
 ensureColumn('epreuves', 'host_note', 'TEXT');
@@ -397,8 +402,8 @@ app.post('/api/epreuves/:id/questions/reorder', (req, res) => {
 // ---- Scenarios ----
 const listScenariosStmt = db.prepare('SELECT * FROM scenarios ORDER BY id');
 const getScenarioStmt = db.prepare('SELECT * FROM scenarios WHERE id=?');
-const insertScenarioStmt = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings) VALUES (?, ?, ?)');
-const updateScenarioStmt = db.prepare('UPDATE scenarios SET name=?, show_menu_on_display=?, vote_settings=? WHERE id=?');
+const insertScenarioStmt = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings, fx_rules) VALUES (?, ?, ?, ?)');
+const updateScenarioStmt = db.prepare('UPDATE scenarios SET name=?, show_menu_on_display=?, vote_settings=?, fx_rules=? WHERE id=?');
 const deleteScenarioStmt = db.prepare('DELETE FROM scenarios WHERE id=?');
 const deleteScenarioEpreuvesStmt = db.prepare('DELETE FROM scenario_epreuves WHERE scenario_id=?');
 const insertScenarioEpreuveStmt = db.prepare('INSERT INTO scenario_epreuves (scenario_id, epreuve_id, order_index, response_type_override, default_points_override, mode_override) VALUES (?,?,?,?,?,?)');
@@ -445,6 +450,7 @@ app.get('/api/scenarios', (req, res) => {
   res.json(scenarios.map((s) => ({
     ...s,
     vote_settings: normalizeVoteSettings(s.vote_settings),
+    fx_rules: fxMod.normalizeRules(s.fx_rules),
     epreuves: listScenarioEpreuvesStmt.all(s.id).map((se) => ({
       ...se,
       mode_override: gm.sanitizeOverride(se.mode_override),
@@ -454,9 +460,9 @@ app.get('/api/scenarios', (req, res) => {
 });
 
 app.post('/api/scenarios', (req, res) => {
-  const { name, epreuves, show_menu_on_display, vote_settings } = req.body || {};
+  const { name, epreuves, show_menu_on_display, vote_settings, fx_rules } = req.body || {};
   if (!name) return res.status(400).json({ error: 'invalid' });
-  const id = insertScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(vote_settings))).lastInsertRowid;
+  const id = insertScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(vote_settings)), JSON.stringify(fxMod.normalizeRules(fx_rules))).lastInsertRowid;
   (epreuves || []).forEach((e, i) => {
     insertScenarioEpreuveStmt.run(id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override));
   });
@@ -464,11 +470,12 @@ app.post('/api/scenarios', (req, res) => {
 });
 
 app.put('/api/scenarios/:id', (req, res) => {
-  const { name, epreuves, show_menu_on_display, vote_settings } = req.body || {};
+  const { name, epreuves, show_menu_on_display, vote_settings, fx_rules } = req.body || {};
   // Sans vote_settings dans la requete (ancien client), on conserve les reglages existants.
   const existing = getScenarioStmt.get(req.params.id);
   const voteJson = JSON.stringify(normalizeVoteSettings(vote_settings !== undefined ? vote_settings : (existing && existing.vote_settings)));
-  updateScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, voteJson, req.params.id);
+  const fxJson = JSON.stringify(fxMod.normalizeRules(fx_rules !== undefined ? fx_rules : (existing && existing.fx_rules)));
+  updateScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, voteJson, fxJson, req.params.id);
   deleteScenarioEpreuvesStmt.run(req.params.id);
   (epreuves || []).forEach((e, i) => {
     insertScenarioEpreuveStmt.run(req.params.id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override));
@@ -476,10 +483,50 @@ app.put('/api/scenarios/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// Fichiers de /uploads encore references (questions, effets d'ecran) : sert a nettoyer les medias devenus orphelins.
+function usedUploadNames() {
+  const used = new Set();
+  const add = (url) => { if (typeof url === 'string' && /^\/uploads\//.test(url)) used.add(path.basename(url)); };
+  db.prepare('SELECT images, audio_path, video_path FROM questions').all().forEach((q) => {
+    try { JSON.parse(q.images || '[]').forEach(add); } catch (e) { /* ignore */ }
+    add(q.audio_path); add(q.video_path);
+  });
+  db.prepare('SELECT media, sound FROM fx_library').all().forEach((r) => { add(r.media); add(r.sound); });
+  return used;
+}
+// DELETE /api/scenarios/:id?withEpreuves=1 : supprime aussi les epreuves qui ne servent QUE dans ce scenario
+// (celles utilisees par un autre scenario sont conservees), leurs questions et leurs medias devenus orphelins.
 app.delete('/api/scenarios/:id', (req, res) => {
-  deleteScenarioEpreuvesStmt.run(req.params.id);
-  deleteScenarioStmt.run(req.params.id);
-  res.json({ ok: true });
+  const id = Number(req.params.id);
+  const result = { ok: true, deletedEpreuves: [], keptEpreuves: [], deletedMedias: 0 };
+  let candidateMedias = [];
+  if (req.query.withEpreuves === '1') {
+    const ids = [...new Set(listScenarioEpreuvesStmt.all(id).map((se) => se.epreuve_id))];
+    ids.forEach((epId) => {
+      const name = (db.prepare('SELECT name FROM epreuves WHERE id = ?').get(epId) || {}).name;
+      const elsewhere = db.prepare('SELECT 1 FROM scenario_epreuves WHERE epreuve_id = ? AND scenario_id <> ?').get(epId, id);
+      if (elsewhere) { result.keptEpreuves.push(name); return; }
+      db.prepare('SELECT images, audio_path, video_path FROM questions WHERE epreuve_id = ?').all(epId).forEach((q) => {
+        try { candidateMedias.push(...JSON.parse(q.images || '[]')); } catch (e) { /* ignore */ }
+        candidateMedias.push(q.audio_path, q.video_path);
+      });
+      deleteQuestionsForEpreuveStmt.run(epId);
+      deleteScenarioEpreuvesForEpreuveStmt.run(epId);
+      deleteEpreuveStmt.run(epId);
+      result.deletedEpreuves.push(name);
+    });
+  }
+  deleteScenarioEpreuvesStmt.run(id);
+  deleteScenarioStmt.run(id);
+  if (candidateMedias.length) {
+    const used = usedUploadNames();
+    new Set(candidateMedias.filter((u) => typeof u === 'string' && /^\/uploads\/[\w.\-]+$/.test(u))).forEach((u) => {
+      const name = path.basename(u);
+      if (used.has(name)) return;
+      try { fs.unlinkSync(path.join(uploadsDir, name)); result.deletedMedias++; } catch (e) { /* deja absent */ }
+    });
+  }
+  res.json(result);
 });
 
 // ---- Upload de medias (questions) ----
@@ -509,7 +556,7 @@ app.post('/api/upload', (req, res, next) => upload.single('file')(req, res, (err
 
 // ---- Export / import d'epreuves et de scenarios (archive ZIP : quiz.json + medias/) ----
 const transfer = transferFactory.create({
-  db, gm, uploadsDir, frontRoot: path.join(__dirname, '..'), normalizeVoteSettings, normalizeMedia, uploadExt: UPLOAD_EXT
+  db, gm, fx: fxMod, uploadsDir, frontRoot: path.join(__dirname, '..'), normalizeVoteSettings, normalizeMedia, uploadExt: UPLOAD_EXT
 });
 // GET /api/export?epreuves=1,2&scenarios=3  (sans parametre : tout) -> archive .zip
 app.get('/api/export', (req, res) => {
@@ -635,6 +682,36 @@ function validControlToken(t) {
   return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(expected));
 }
 const STRICT_CONTROL = process.env.STRICT_CONTROL === '1';
+
+// ---- Bibliotheque d'effets d'ecran ----
+app.get('/api/fx', (req, res) => {
+  res.json({
+    events: fxMod.EVENTS, builtin: fxMod.BUILTIN, animations: fxMod.ANIMATIONS, jingles: fxMod.JINGLES, suggested: fxMod.SUGGESTED_RULES,
+    library: db.prepare('SELECT * FROM fx_library ORDER BY name').all().map((row) => Object.assign({ key: row.key }, fxRowToCustom(row) || { name: row.name }))
+  });
+});
+function saveFx(key, body) {
+  const c = fxMod.normalizeCustom(body);
+  if (!c) return null;
+  db.prepare('INSERT INTO fx_library (key, name, media, sound, animation, jingle, duration, caption) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET name=excluded.name, media=excluded.media, sound=excluded.sound, animation=excluded.animation, jingle=excluded.jingle, duration=excluded.duration, caption=excluded.caption')
+    .run(key, c.name, c.media, c.sound, c.animation, c.jingle, c.duration, c.caption || null);
+  return c;
+}
+app.post('/api/fx', (req, res) => {
+  const slug = String((req.body || {}).name || 'effet').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'effet';
+  const key = 'fx-' + slug + '-' + crypto.randomBytes(3).toString('hex');
+  if (!saveFx(key, req.body)) return res.status(400).json({ error: 'invalid' });
+  res.json({ key });
+});
+app.put('/api/fx/:key', (req, res) => {
+  if (!db.prepare('SELECT 1 FROM fx_library WHERE key = ?').get(req.params.key)) return res.status(404).json({ error: 'not found' });
+  if (!saveFx(req.params.key, req.body)) return res.status(400).json({ error: 'invalid' });
+  res.json({ ok: true });
+});
+app.delete('/api/fx/:key', (req, res) => {
+  db.prepare('DELETE FROM fx_library WHERE key = ?').run(req.params.key);
+  res.json({ ok: true });
+});
 
 // Aperçu du calcul des points d'une question fictive (formulaire des modes de l'Atelier).
 app.post('/api/modes/preview', (req, res) => {
@@ -1064,7 +1141,7 @@ function loadScenarioIntoMemory(scenarioId) {
     mode_settings: gm.mergeModeSettings(link.epreuve_mode_settings, link.mode_override, link.response_type_override || link.epreuve_response_type),
     questions: listQuestionsForEpreuveStmt.all(link.epreuve_id).map(parseQuestionRow)
   }));
-  return { id: scenario.id, name: scenario.name, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: normalizeVoteSettings(scenario.vote_settings), epreuves };
+  return { id: scenario.id, name: scenario.name, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: normalizeVoteSettings(scenario.vote_settings), fx: fxMod.normalizeRules(scenario.fx_rules), epreuves };
 }
 
 function currentQuestionInfo() {
@@ -1190,6 +1267,7 @@ function scoreCorrect(team, info, opts) {
       const lost = -addScore(team, -dec.bet);
       q.betResults[team] = { stake: dec.bet, won: false, lost };
       game.mode.betNet[team] = (game.mode.betNet[team] || 0) - lost;
+      fireFx('bet-lost', { team });
     }
   }
   if (gain && s.capPerEpreuve > 0) { // plafond de l'epreuve : on ne depasse pas le gain cumule autorise
@@ -1197,6 +1275,9 @@ function scoreCorrect(team, info, opts) {
     gain.points = Math.max(0, Math.min(gain.points, s.capPerEpreuve - Math.max(0, already)));
   }
   const applied = addScore(team, (gain ? gain.points : 0) + bonus);
+  if (rank === 1) fireFx('first-correct', { team });
+  fireFx('correct', { team });
+  if (bonus) fireFx('bet-won', { team });
   game.mode.correctCount[team] = (game.mode.correctCount[team] || 0) + 1;
   if (bonus) game.mode.betNet[team] = (game.mode.betNet[team] || 0) + bonus;
   q.correct.push(team);
@@ -1212,6 +1293,7 @@ function loseBet(team, q) {
   const lost = -addScore(team, -dec.bet);
   q.betResults[team] = { stake: dec.bet, won: false, lost };
   game.mode.betNet[team] = (game.mode.betNet[team] || 0) - lost;
+  fireFx('bet-lost', { team });
   return lost;
 }
 
@@ -1223,8 +1305,10 @@ function scoreWrong(team, info) {
   lost += loseBet(team, q);
   game.mode.streak[team] = 0;
   if (s.mode === 'suddendeath' && game.mode.holder === team) game.mode.holder = null;
+  fireFx('wrong', { team });
   if (s.elimination.enabled) {
     game.mode.lives[team] = Math.max(0, livesOf(team, s) - 1);
+    fireFx(game.mode.lives[team] === 0 ? 'team-eliminated' : 'life-lost', { team });
     checkEliminationEnd(s);
   }
   return { lost };
@@ -1237,6 +1321,7 @@ function checkEliminationEnd(s) {
   if (alive.length === 1) {
     game.mode.eliminationWinner = alive[0];
     addScore(alive[0], s.elimination.bonus);
+    fireFx('last-standing', { team: alive[0] });
   } else if (alive.length === 0) {
     game.mode.eliminationWinner = '';
   }
@@ -1346,12 +1431,14 @@ function revealQuestion() {
       d.jokerLocked = true;
       game.jokersUsedScenario[team] = (game.jokersUsedScenario[team] || 0) + 1;
       game.mode.jokersUsed[team] = (game.mode.jokersUsed[team] || 0) + 1;
+      fireFx('joker-played', { team });
     } else {
       d.joker = false;
     }
     d.bet = gm.clampBet(d.bet, teamScores[team] || 0);
   });
   beginQuestionPlay(info);
+  fireFx('question-reveal', {});
   return true;
 }
 
@@ -1440,6 +1527,7 @@ function advanceQuestion(delta) {
     showEpreuveMenu(); // plus de question ici : retour au menu pour choisir la suite
     maybeAutoVote();
     if (recap && !vote) scoreboardVisible = recap; // le bilan prend l'ecran, sauf si un vote vient de s'ouvrir
+    if (recap) fireFx('epreuve-end', {});
     return;
   }
   game.questionIndex = questionIndex;
@@ -1565,6 +1653,7 @@ function restoreSnapshot() {
     if (game.q && game.q.phase === 'announce') { game.q.decisionEndsAt = null; game.q.revealAt = null; } // minuteurs perdus : l'animateur revele a la main
   }
   clearVote();
+  lastLeader = null;
   round = freshRound(); // buzzers fermes : l'animateur relance la question
   pendingSnapshot = null;
   return true;
@@ -1572,6 +1661,52 @@ function restoreSnapshot() {
 function discardSnapshot() {
   pendingSnapshot = null;
   try { db.prepare('DELETE FROM game_snapshot').run(); } catch (e) { /* ignore */ }
+}
+
+// ---- Effets d'ecran (voir fx.js) ----
+const fxThrottle = fxMod.createThrottle(1200);
+// Ligne de bibliotheque (duree stockee en ms) -> effet valide (duree lue en secondes par normalizeCustom).
+const fxRowToCustom = (row) => fxMod.normalizeCustom(Object.assign({}, row, { duration: (row.duration || 4000) / 1000 }));
+let lastLeader = null;
+function fxLibraryMap() {
+  const map = {};
+  db.prepare('SELECT * FROM fx_library').all().forEach((row) => {
+    const c = fxRowToCustom(row);
+    if (c) map[row.key] = c;
+  });
+  return map;
+}
+// Envoi aux ecrans : le projecteur toujours, le gestionnaire (qui ne le joue que sans projecteur), les telephones sur option.
+function emitFx(payload) {
+  if (!io) return;
+  for (const [id, sock] of io.sockets.sockets) {
+    const role = socketRoles.get(id);
+    if (role === 'display' || role === 'control' || (role === 'phone' && payload.phones)) sock.emit('fx', payload);
+  }
+}
+function fireFx(event, ctx) {
+  const settings = game.scenario && game.scenario.fx;
+  if (!settings || !settings.enabled || !fxThrottle(event)) return;
+  const epreuve = game.scenario.epreuves[game.epreuveIndex];
+  const rules = fxMod.matchRules(settings, event, epreuve ? epreuve.id : null);
+  if (!rules.length) return;
+  const lib = fxLibraryMap();
+  rules.forEach((r) => {
+    const payload = fxMod.buildPayload(r.fx, r.caption, ctx || {}, lib);
+    if (payload) emitFx(Object.assign(payload, { phones: settings.phones, event }));
+  });
+}
+// Changement de leader : seulement quand un nouveau leader unique apparait (jamais si les scores sont masques).
+function checkLeader() {
+  if (teams.length < 2) { lastLeader = null; return; }
+  let best = -1, leader = null, tie = false;
+  teams.forEach((t) => {
+    const sc = teamScores[t] || 0;
+    if (sc > best) { best = sc; leader = t; tie = false; } else if (sc === best) tie = true;
+  });
+  const now = !tie && best > 0 ? leader : null;
+  if (now && lastLeader && now !== lastLeader && !scoresHiddenNow()) fireFx('leader-change', { team: now });
+  if (now) lastLeader = now;
 }
 
 // Scores caches (reglage hideScores de l'epreuve en cours) : seuls le gestionnaire voit les vrais scores.
@@ -1597,6 +1732,7 @@ function currentState(includeSecret) {
       scenarioName: game.scenario ? game.scenario.name : null,
       voteSettings: game.scenario ? game.scenario.vote_settings : null,
       showMenuOnDisplay: !!game.showMenuOnDisplay,
+      fxEnabled: !!(game.scenario && game.scenario.fx && game.scenario.fx.enabled),
       menuVisible: game.menuVisible,
       epreuveStarted: game.epreuveStarted,
       epreuves: game.scenario ? game.scenario.epreuves.map((e) => ({
@@ -1620,6 +1756,7 @@ function currentState(includeSecret) {
 
 function broadcastState() {
   if (!io) return; // pas encore attache a un serveur HTTP
+  checkLeader();
   // Le gestionnaire voit toujours les scores du vote ; display et telephones ne
   // les recoivent que si le vote est "en direct" ou clos (voir publicVote).
   scheduleSnapshot();
@@ -1917,6 +2054,7 @@ io.on('connection', (socket) => {
       settleQuestion(); // buzzer : la question est terminee, les autres equipes perdent serie et mise
       commitUndo();
     }
+    if (!auto && resolvedTeam) { fireFx('first-correct', { team: resolvedTeam }); fireFx('correct', { team: resolvedTeam }); }
     clearAnswerDeadlineTimer();
     clearReflectionTimer();
     round = freshRound();
@@ -1934,7 +2072,9 @@ io.on('connection', (socket) => {
   socket.on('resolve-wrong', (payload, maybeAck) => {
     const ack = typeof payload === 'function' ? payload : maybeAck;
     const undoBefore = lastAutoUndo;
+    const wrongTeam = round.activeTeam;
     handleWrong();
+    if (!(lastAutoUndo !== undoBefore && lastAutoUndo && lastAutoUndo.kind === 'wrong') && wrongTeam) fireFx('wrong', { team: wrongTeam });
     broadcastState();
     if (typeof ack === 'function') ack({ ok: true, auto: lastAutoUndo !== undoBefore && !!lastAutoUndo && lastAutoUndo.kind === 'wrong' });
   });
@@ -1982,6 +2122,12 @@ io.on('connection', (socket) => {
 
   // --- Scenario / questions qcm-direct ---
 
+  // Declenchement manuel d'un effet (boite a effets du gestionnaire) : { fx, caption, phones }.
+  socket.on('play-fx', (payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const built = fxMod.buildPayload(String(p.fx || ''), String(p.caption || '').slice(0, 80), { team: '' }, fxLibraryMap());
+    if (built) emitFx(Object.assign(built, { phones: !!p.phones, event: 'manual' }));
+  });
   socket.on('resume-game', () => { if (restoreSnapshot()) broadcastState(); });
   socket.on('discard-snapshot', () => { discardSnapshot(); broadcastState(); });
 
@@ -2005,6 +2151,7 @@ io.on('connection', (socket) => {
     game.jokersUsedScenario = {};
     lastAutoUndo = null;
     clearVote();
+    lastLeader = null;
     game.showMenuOnDisplay = loaded.show_menu_on_display; // valeur par defaut du scenario, ajustable a la volee ensuite
     displayMessage = null; // le contenu du jeu prend le relais de l'ecran d'attente
     scoreboardVisible = null; // masque un eventuel classement de fin de partie encore affiche
@@ -2059,6 +2206,8 @@ io.on('connection', (socket) => {
     teamSounds = {};
     displayMessage = null;
     scoreboardVisible = { type: 'closing', title: 'Le jeu est terminé', rows: finalRanking, statLines };
+    fireFx('game-end', { team: finalRanking[0] ? finalRanking[0].team_name : '' });
+    lastLeader = null;
     resetSessionStats();
     discardSnapshot();
     broadcastState();
@@ -2121,6 +2270,7 @@ io.on('connection', (socket) => {
     game.epreuveStarted = true;
     game.mode.catchupScores = Object.assign({}, teamScores); // classement de depart (bonus de rattrapage)
     openCurrentQuestion();
+    fireFx('epreuve-start', {});
     broadcastState();
   });
 
@@ -2230,6 +2380,10 @@ io.on('connection', (socket) => {
     game.validations[team] = { status: correct ? 'correct' : 'wrong', points: awarded };
     if (correct) {
       teamScores[team] = (teamScores[team] || 0) + awarded;
+      if (!Object.values(game.validations).some((v) => v !== game.validations[team] && v.status === 'correct')) fireFx('first-correct', { team });
+      fireFx('correct', { team });
+    } else {
+      fireFx('wrong', { team });
     }
     broadcastState();
   });

@@ -1561,6 +1561,7 @@ function loadBuzzClient(){
   buzzSocket.on('state', function(state){
     handleBuzzState(state);
   });
+  buzzSocket.on('fx', onFxEvent);
 }
 loadBuzzClient();
 
@@ -3078,6 +3079,7 @@ function selectScenario(id){
   $('#scenarioNameInput').val(scenario.name);
   $('#scenarioShowMenuOnDisplayInput').prop('checked', scenario.show_menu_on_display !== 0);
   fillScenarioVoteForm(scenario.vote_settings);
+  fillScenarioFxForm(scenario.fx_rules);
   chosenEpreuvesForScenario = scenario.epreuves.map(function(se){
     return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override, mode_override: se.mode_override || null };
   });
@@ -3122,6 +3124,7 @@ $('#atScLib').on('click keydown', 'li[data-id]', function(ev){
 
 function renderScenarioSteps(){
   var $list = $('#atScOrder');
+  refreshFxEpreuveOptions();
   $('#atScEmpty').prop('hidden', chosenEpreuvesForScenario.length > 0);
   var vote = readScenarioVoteForm();
   var html = chosenEpreuvesForScenario.map(function(step, i){
@@ -3243,6 +3246,7 @@ function scenarioPayload(){
   return { name: $('#scenarioNameInput').val().trim() || 'Sans nom',
     show_menu_on_display: $('#scenarioShowMenuOnDisplayInput').is(':checked'),
     vote_settings: readScenarioVoteForm(),
+    fx_rules: readScenarioFxForm(),
     epreuves: chosenEpreuvesForScenario.map(function(s){
       return { epreuve_id: s.epreuve_id, response_type_override: s.response_type_override, default_points_override: s.default_points_override, mode_override: s.mode_override || null };
     }) };
@@ -3253,6 +3257,7 @@ function onScenarioChanged(){
   scenario.name = payload.name;
   scenario.show_menu_on_display = payload.show_menu_on_display ? 1 : 0;
   scenario.vote_settings = payload.vote_settings;
+  scenario.fx_rules = payload.fx_rules;
   scenario.epreuves = payload.epreuves.map(function(p){ return $.extend({}, p); });
   renderScenarioView();
   var id = scenario.id;
@@ -3286,10 +3291,26 @@ $('#atScDuplicate').on('click', function(){
 });
 $('#deleteScenarioButton').on('click', function(){
   var scenario = curScenario(); if(!scenario) return;
+  // Epreuves qui ne servent que dans ce scenario (les autres scenarios n'en dependent pas).
+  var elsewhere = {};
+  currentScenarios.forEach(function(s){ if(s.id !== scenario.id) s.epreuves.forEach(function(se){ elsewhere[se.epreuve_id] = true; }); });
+  var exclusive = [];
+  scenario.epreuves.forEach(function(se){
+    var e = epreuveById(se.epreuve_id);
+    if(e && !elsewhere[se.epreuve_id] && exclusive.indexOf(e) === -1) exclusive.push(e);
+  });
   confirmAction('Supprimer le scénario « ' + scenario.name + ' » ?', function(){
-    atFlush().then(function(){ return atApi('DELETE', '/api/scenarios/' + scenario.id); }).then(function(){
-      return loadScenariosForAtelier();
+    var withEpreuves = false;
+    if(exclusive.length){
+      withEpreuves = window.confirm('Supprimer AUSSI les ' + exclusive.length + ' épreuve(s) qui ne servent que dans ce scénario (avec leurs questions et leurs médias) ?\n\n' +
+        exclusive.map(function(e){ return '• ' + e.name + ' (' + e.questions.length + ' questions)'; }).join('\n') +
+        '\n\nOK = les supprimer · Annuler = les garder (seul le scénario est supprimé)');
+    }
+    atFlush().then(function(){ return atApi('DELETE', '/api/scenarios/' + scenario.id + (withEpreuves ? '?withEpreuves=1' : '')); }).then(function(res){
+      if(withEpreuves && res && res.deletedEpreuves) showToast(res.deletedEpreuves.length + ' épreuve(s) supprimée(s) avec le scénario.', 'success');
+      return Promise.all([loadEpreuves(), loadScenariosForAtelier()]);
     }).then(function(){
+      renderEpreuvesList();
       selectScenario(currentScenarios.length ? currentScenarios[0].id : null);
       loadScenariosList();
     });
@@ -3317,7 +3338,7 @@ $('.atTab').on('click', function(){
   atFlush().then(function(){ atShowTab(tab); });
 });
 function openAtelier(tab){
-  Promise.all([loadEpreuves(), loadScenariosForAtelier()]).then(function(){
+  Promise.all([loadEpreuves(), loadScenariosForAtelier(), loadFxCatalog()]).then(function(){
     selectEpreuve(curEpreuve() ? currentEpreuveId : (currentEpreuves.length ? currentEpreuves[0].id : null));
     selectScenario(curScenario() ? currentScenarioId : (currentScenarios.length ? currentScenarios[0].id : null));
     atShowTab(tab);
@@ -3676,7 +3697,9 @@ function fxFlash(cls){
   setTimeout(function(){ $p.removeClass(cls); }, 1600);
 }
 function displayFx(state){
+  fxStateRef = state;
   if(APP_MODE !== 'display') return;
+  if(state.game && state.game.fxEnabled){ fxPrev = null; return; } // les effets du scenario prennent le relais
   var g = state.game, cur = g && g.current, mode = cur && cur.mode;
   if(!mode || !mode.auto || !g.epreuveStarted){ fxPrev = null; return; }
   var epKey = (cur.epreuveIndex || 0) + '', qKey = epKey + ':' + cur.questionIndex;
@@ -3710,3 +3733,277 @@ function displayFx(state){
   });
   var m = /[?&]large=1/.test(location.search); if(m){ localStorage.setItem('displayLargeText', '1'); apply(); }
 })();
+
+// =====================================================================================================
+// Effets d'ecran : boite a effets de l'animateur, bibliotheque personnelle, regles automatiques par scenario
+// (Atelier) et moteur d'animations / jingles du projecteur. Serveur : server/fx.js.
+// =====================================================================================================
+var fxCatalog = { builtin: [], library: [], events: [], suggested: [], animations: [], jingles: [] };
+var fxStateRef = null;
+var FX_ANIM_LABELS = { confetti: 'Confettis', fireworks: 'Feu d\'artifice', stars: 'Étoiles', flash: 'Flash', shake: 'Tremblement', rain: 'Pluie' };
+var FX_JINGLE_LABELS = { win: 'Victoire', fanfare: 'Fanfare', lose: 'Raté', drumroll: 'Roulement de tambour', reveal: 'Révélation' };
+
+function loadFxCatalog(){
+  return fetch(BUZZ_SERVER_URL + '/api/fx').then(function(r){ return r.json(); }).then(function(c){
+    fxCatalog = c;
+    renderFxButtons();
+    refreshFxRuleSelects();
+    return c;
+  }).catch(function(){});
+}
+function fxAllEffects(){ return fxCatalog.builtin.concat(fxCatalog.library.map(function(e){ return { id: e.key, label: '⭐ ' + e.name, custom: true }; })); }
+function fxOptionsHtml(selected){
+  var h = '<optgroup label="Effets intégrés">' + fxCatalog.builtin.map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.label) + '</option>'; }).join('') + '</optgroup>';
+  if(fxCatalog.library.length) h += '<optgroup label="Mes effets">' + fxCatalog.library.map(function(e){ return '<option value="' + e.key + '">' + escapeHtml(e.name) + '</option>'; }).join('') + '</optgroup>';
+  return h;
+}
+
+// ---- Boite a effets (gestionnaire) ----
+function renderFxButtons(){
+  if(APP_MODE !== 'control') return;
+  var html = fxAllEffects().map(function(e, i){
+    return '<button type="button" class="fxBtn" data-fx="' + e.id + '" title="' + escapeHtml(e.label) + (i < 9 ? ' (touche ' + (i + 1) + ')' : '') + '">' +
+      (i < 9 ? '<kbd>' + (i + 1) + '</kbd>' : '') + '<span>' + escapeHtml(e.label) + '</span></button>';
+  }).join('');
+  $('#fxButtons').html(html);
+}
+function fxSend(id){
+  if(!buzzSocket || !id) return;
+  buzzSocket.emit('play-fx', { fx: id, caption: $('#fxCaptionInput').val().trim(), phones: $('#fxPhonesInput').is(':checked') });
+}
+$(document).on('click', '#fxButtons .fxBtn', function(){ fxSend($(this).attr('data-fx')); });
+$(document).on('keydown', function(e){
+  if(APP_MODE !== 'control' || !/^[1-9]$/.test(e.key) || e.ctrlKey || e.metaKey || e.altKey) return;
+  var tag = (document.activeElement && document.activeElement.tagName) || '';
+  if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (document.activeElement && document.activeElement.isContentEditable)) return;
+  if($('.modal.show').length) return;
+  var $b = $('#fxButtons .fxBtn').eq(parseInt(e.key, 10) - 1);
+  if($b.length){ e.preventDefault(); fxSend($b.attr('data-fx')); $b.addClass('sent'); setTimeout(function(){ $b.removeClass('sent'); }, 300); }
+});
+$(function(){ if(APP_MODE === 'control') loadFxCatalog(); });
+
+// ---- Bibliotheque personnelle ----
+var fxEditKey = null, fxForm = { media: null, sound: null }, fxPickTarget = null;
+function fxFillSelects(){
+  $('#fxAnimation').html('<option value="">Aucune</option>' + (fxCatalog.animations || []).map(function(a){ return '<option value="' + a + '">' + (FX_ANIM_LABELS[a] || a) + '</option>'; }).join(''));
+  $('#fxJingle').html('<option value="">Aucun</option>' + (fxCatalog.jingles || []).map(function(j){ return '<option value="' + j + '">' + (FX_JINGLE_LABELS[j] || j) + '</option>'; }).join(''));
+}
+function fxFileLabel(url){ return url ? decodeURIComponent(String(url).split('/').pop()).slice(0, 40) : ''; }
+function fxFillForm(e){
+  fxEditKey = e ? e.key : null;
+  fxForm = { media: e ? e.media : null, sound: e ? e.sound : null };
+  $('#fxName').val(e ? e.name : ''); $('#fxAnimation').val(e && e.animation || ''); $('#fxJingle').val(e && e.jingle || '');
+  $('#fxDuration').val(e ? Math.round(e.duration / 100) / 10 : 4); $('#fxCaption').val(e && e.caption || '');
+  fxRefreshFiles();
+  $('#fxDelete').prop('hidden', !e);
+  $('#fxLibList li').removeClass('active').filter('[data-key="' + (fxEditKey || '') + '"]').addClass('active');
+}
+function fxRefreshFiles(){
+  $('#fxMediaName').text(/^\/uploads\//.test(fxForm.media || '') ? fxFileLabel(fxForm.media) : '');
+  $('#fxMediaUrl').val(/^https:/.test(fxForm.media || '') ? fxForm.media : '');
+  $('#fxSoundName').text(fxFileLabel(fxForm.sound));
+  $('#fxMediaClear').prop('hidden', !fxForm.media); $('#fxSoundClear').prop('hidden', !fxForm.sound);
+}
+function renderFxLibList(){
+  $('#fxLibList').html('<li class="fxNew" data-key="">＋ Nouvel effet</li>' + fxCatalog.library.map(function(e){
+    return '<li data-key="' + e.key + '">⭐ ' + escapeHtml(e.name) + '</li>';
+  }).join(''));
+  $('#fxLibList li').removeClass('active').filter('[data-key="' + (fxEditKey || '') + '"]').addClass('active');
+}
+$('#fxManageButton').on('click', function(){
+  loadFxCatalog().then(function(){ fxFillSelects(); renderFxLibList(); fxFillForm(null); $('#fxLibraryModal').modal('show'); });
+});
+$(document).on('click', '#fxLibList li', function(){
+  var key = $(this).attr('data-key');
+  fxFillForm(key ? fxCatalog.library.filter(function(e){ return e.key === key; })[0] : null);
+});
+$('#fxMediaPick').on('click', function(){ fxPickTarget = 'media'; $('#fxFileInput').attr('accept', 'image/*,video/*').val('').trigger('click'); });
+$('#fxSoundPick').on('click', function(){ fxPickTarget = 'sound'; $('#fxFileInput').attr('accept', 'audio/*').val('').trigger('click'); });
+$('#fxFileInput').on('change', function(){
+  var f = this.files && this.files[0]; if(!f) return;
+  var target = fxPickTarget;
+  uploadFile(f).then(function(url){
+    if(!url){ showToast('Fichier refusé (images, GIF, audio et vidéo uniquement).', 'error'); return; }
+    fxForm[target] = url; fxRefreshFiles();
+  }).catch(function(){ showToast('Envoi impossible.', 'error'); });
+});
+$('#fxMediaClear').on('click', function(){ fxForm.media = null; fxRefreshFiles(); });
+$('#fxSoundClear').on('click', function(){ fxForm.sound = null; fxRefreshFiles(); });
+$('#fxMediaUrl').on('input', function(){ var v = $(this).val().trim(); if(v || /^https:/.test(fxForm.media || '')) fxForm.media = v || null; $('#fxMediaClear').prop('hidden', !fxForm.media); });
+function fxFormPayload(){
+  return { name: $('#fxName').val().trim(), media: fxForm.media, sound: fxForm.sound, animation: $('#fxAnimation').val() || null,
+    jingle: $('#fxJingle').val() || null, duration: parseFloat($('#fxDuration').val()) || 4, caption: $('#fxCaption').val().trim() };
+}
+$('#fxSave').on('click', function(){
+  var payload = fxFormPayload();
+  if(!payload.name){ showToast('Donnez un nom à l\'effet.', 'error'); return; }
+  var req = fxEditKey ? atApi('PUT', '/api/fx/' + fxEditKey, payload).then(function(){ return fxEditKey; }) : atApi('POST', '/api/fx', payload).then(function(r){ return r.key; });
+  req.then(function(key){
+    return loadFxCatalog().then(function(){ fxEditKey = key; renderFxLibList(); showToast('Effet enregistré.', 'success'); });
+  }).catch(function(){ showToast('Effet refusé : ajoutez un média, un son, une animation ou un jingle (liens en https uniquement).', 'error'); });
+});
+$('#fxTest').on('click', function(){
+  if(!fxEditKey){ showToast('Enregistrez d\'abord l\'effet pour le tester.', 'error'); return; }
+  fxSend(fxEditKey);
+});
+$('#fxDelete').on('click', function(){
+  if(!fxEditKey || !confirm('Supprimer cet effet ? Les règles qui l\'utilisent seront sans effet.')) return;
+  atApi('DELETE', '/api/fx/' + fxEditKey).then(function(){ return loadFxCatalog(); }).then(function(){ fxFillForm(null); renderFxLibList(); });
+});
+
+// ---- Regles automatiques d'un scenario (Atelier) ----
+function fxRuleRowHtml(r){
+  var events = fxCatalog.events.map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.label) + '</option>'; }).join('');
+  return '<div class="atFxRule"><select class="form-select form-select-sm" data-f="event">' + events + '</select>' +
+    '<select class="form-select form-select-sm" data-f="fx">' + fxOptionsHtml() + '</select>' +
+    '<select class="form-select form-select-sm" data-f="epreuve"></select>' +
+    '<input type="text" class="form-control form-control-sm" data-f="caption" maxlength="80" placeholder="Légende, ex. 🎉 {team} !">' +
+    '<button type="button" class="atBtn atSm atDel" data-fx-del title="Supprimer la règle">×</button></div>';
+}
+function fxEpreuveOptionsHtml(){
+  return '<option value="">Toutes les épreuves</option>' + chosenEpreuvesForScenario.map(function(st){
+    var e = epreuveById(st.epreuve_id); return e ? '<option value="' + e.id + '">' + escapeHtml(e.name) + '</option>' : '';
+  }).join('');
+}
+function refreshFxEpreuveOptions(){
+  var html = fxEpreuveOptionsHtml();
+  $('#atScFxRules [data-f="epreuve"]').each(function(){ var v = $(this).val(); $(this).html(html).val(v || ''); });
+}
+function refreshFxRuleSelects(){
+  var rules = readScenarioFxForm().rules; // reconstruit les listes d'effets (bibliotheque modifiee) sans perdre les choix
+  if(rules.length) renderScenarioFxRules(rules);
+}
+function renderScenarioFxRules(rules){
+  var $box = $('#atScFxRules');
+  $box.html(rules.map(function(r){ return fxRuleRowHtml(r); }).join(''));
+  $box.find('.atFxRule').each(function(i){
+    var r = rules[i], $row = $(this);
+    $row.find('[data-f="epreuve"]').html(fxEpreuveOptionsHtml());
+    $row.find('[data-f="event"]').val(r.event); $row.find('[data-f="fx"]').val(r.fx);
+    $row.find('[data-f="epreuve"]').val(r.epreuve ? String(r.epreuve) : ''); $row.find('[data-f="caption"]').val(r.caption || '');
+  });
+}
+function fillScenarioFxForm(fx){
+  fx = fx || {};
+  $('#atScFxEnabled').prop('checked', !!fx.enabled); $('#atScFxPhones').prop('checked', !!fx.phones);
+  renderScenarioFxRules(fx.rules || []);
+}
+function readScenarioFxForm(){
+  return {
+    enabled: $('#atScFxEnabled').is(':checked'), phones: $('#atScFxPhones').is(':checked'),
+    rules: $('#atScFxRules .atFxRule').map(function(){
+      var $r = $(this);
+      return { event: $r.find('[data-f="event"]').val(), fx: $r.find('[data-f="fx"]').val(), caption: $r.find('[data-f="caption"]').val() || '', epreuve: parseInt($r.find('[data-f="epreuve"]').val(), 10) || null };
+    }).get()
+  };
+}
+$('#atScFxBox').on('input change', 'input, select', function(){ onScenarioChanged(); });
+$('#atScFxAdd').on('click', function(){
+  var cur = readScenarioFxForm().rules;
+  cur.push({ event: 'first-correct', fx: 'confetti', caption: '', epreuve: null });
+  renderScenarioFxRules(cur); onScenarioChanged();
+});
+$('#atScFxSuggest').on('click', function(){
+  $('#atScFxEnabled').prop('checked', true);
+  renderScenarioFxRules(fxCatalog.suggested || []); onScenarioChanged();
+});
+$('#atScFxRules').on('click', '[data-fx-del]', function(){ $(this).closest('.atFxRule').remove(); onScenarioChanged(); });
+
+// ---- Moteur d'animations et de jingles (projecteur ; gestionnaire quand aucun projecteur n'est connecte) ----
+var fxCanvas2 = null, fxCtx2d = null, fxParticles = [], fxSpawners = [], fxRaf = null;
+var FX_COLORS = ['#FF934F', '#E0701F', '#4B967D', '#F1E4C8', '#FFD166', '#EF476F', '#06D6A0', '#118AB2'];
+function fxReducedMotion(){ return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+function fxEnsureCanvas(){
+  if(fxCanvas2) return;
+  fxCanvas2 = document.createElement('canvas'); fxCanvas2.id = 'fxCanvas';
+  document.body.appendChild(fxCanvas2); fxCtx2d = fxCanvas2.getContext('2d');
+  var resize = function(){ fxCanvas2.width = window.innerWidth; fxCanvas2.height = window.innerHeight; };
+  resize(); window.addEventListener('resize', resize);
+}
+function fxRand(a, b){ return a + Math.random() * (b - a); }
+function fxPick(list){ return list[Math.floor(Math.random() * list.length)]; }
+function fxAddSpawner(ms, fn){ var until = Date.now() + ms; fxSpawners.push(function(now){ if(now > until) return false; fn(now); return true; }); fxKick(); }
+function fxKick(){ if(!fxRaf) fxRaf = requestAnimationFrame(fxFrame); }
+function fxStarPath(c, x, y, r){
+  c.beginPath();
+  for(var i = 0; i < 10; i++){ var a = Math.PI / 5 * i - Math.PI / 2, rad = i % 2 ? r * 0.45 : r; c[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * rad, y + Math.sin(a) * rad); }
+  c.closePath();
+}
+function fxFrame(){
+  fxRaf = null;
+  var now = Date.now(), W = fxCanvas2.width, H = fxCanvas2.height, c = fxCtx2d;
+  fxSpawners = fxSpawners.filter(function(f){ return f(now); });
+  c.clearRect(0, 0, W, H);
+  fxParticles = fxParticles.filter(function(p){
+    p.vy += p.g; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life -= 1;
+    if(p.life <= 0 || p.y > H + 40 || p.x < -60 || p.x > W + 60) return false;
+    c.save(); c.globalAlpha = Math.max(0, Math.min(1, p.life / (p.fade || 30))) * (p.alpha || 1); c.translate(p.x, p.y); c.rotate(p.rot); c.fillStyle = p.color; c.strokeStyle = p.color;
+    if(p.shape === 'rect'){ c.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2); }
+    else if(p.shape === 'circle'){ c.beginPath(); c.arc(0, 0, p.size / 2, 0, 6.3); c.fill(); }
+    else if(p.shape === 'star'){ fxStarPath(c, 0, 0, p.size); c.fill(); }
+    else { c.lineWidth = 2; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, p.size); c.stroke(); }
+    c.restore();
+    return true;
+  });
+  if(fxParticles.length || fxSpawners.length) fxKick(); else c.clearRect(0, 0, W, H);
+}
+function fxPart(o){ fxParticles.push(Object.assign({ x: 0, y: 0, vx: 0, vy: 0, g: 0, rot: 0, vr: 0, size: 8, life: 120, color: '#fff', shape: 'rect' }, o)); }
+function fxRunAnimation(anim, ms){
+  if(fxReducedMotion() && anim !== 'flash') return;
+  if(anim === 'flash'){ var $f = $('<div class="fxFlash"></div>').appendTo('body'); setTimeout(function(){ $f.remove(); }, 800); return; }
+  if(anim === 'shake'){ $('body').addClass('fxShake'); setTimeout(function(){ $('body').removeClass('fxShake'); }, Math.min(ms, 1500)); return; }
+  fxEnsureCanvas();
+  var W = fxCanvas2.width, H = fxCanvas2.height;
+  if(anim === 'confetti') fxAddSpawner(ms * 0.7, function(){ for(var i = 0; i < 7; i++) fxPart({ x: fxRand(0, W), y: -12, vx: fxRand(-2, 2), vy: fxRand(2, 6), g: 0.03, rot: fxRand(0, 6), vr: fxRand(-0.2, 0.2), size: fxRand(8, 16), color: fxPick(FX_COLORS), shape: 'rect', life: 260 }); });
+  else if(anim === 'stars') fxAddSpawner(ms * 0.8, function(){ for(var i = 0; i < 2; i++) fxPart({ x: fxRand(0, W), y: -20, vx: fxRand(-0.6, 0.6), vy: fxRand(1.2, 3), rot: fxRand(0, 6), vr: fxRand(-0.05, 0.05), size: fxRand(10, 26), color: fxPick(['#FFD166', '#FFF3B0', '#FF934F']), shape: 'star', life: 300, fade: 60 }); });
+  else if(anim === 'rain') fxAddSpawner(ms * 0.8, function(){ for(var i = 0; i < 9; i++) fxPart({ x: fxRand(0, W), y: -30, vx: -1.5, vy: fxRand(14, 22), size: fxRand(14, 30), color: '#7FB3E6', alpha: 0.7, shape: 'line', life: 120, fade: 10 }); });
+  else if(anim === 'fireworks'){
+    var last = 0;
+    fxAddSpawner(ms * 0.85, function(now){
+      if(now - last < 330) return; last = now;
+      var cx = fxRand(W * 0.15, W * 0.85), cy = fxRand(H * 0.15, H * 0.5), col = fxPick(FX_COLORS);
+      for(var i = 0; i < 80; i++){ var a = fxRand(0, 6.283), sp = fxRand(1.5, 7); fxPart({ x: cx, y: cy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, g: 0.07, size: fxRand(3, 6), color: Math.random() < 0.3 ? '#FFFFFF' : col, shape: 'circle', life: fxRand(50, 90), fade: 40 }); }
+    });
+  }
+}
+// Jingles : ceux de displayFx (win / lose / reveal) + fanfare et roulement de tambour.
+FX_SOUNDS.fanfare = [{ f: 523, d: 0.18 }, { f: 523, d: 0.18 }, { f: 523, d: 0.18 }, { f: 659, d: 0.5 }, { f: 587, d: 0.2 }, { f: 784, d: 0.8 }];
+function fxDrumroll(){
+  try {
+    fxCtx = fxCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if(fxCtx.state === 'suspended') fxCtx.resume();
+    var t = fxCtx.currentTime, len = Math.floor(fxCtx.sampleRate * 0.05), buf = fxCtx.createBuffer(1, len, fxCtx.sampleRate), d = buf.getChannelData(0);
+    for(var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    for(var k = 0; k < 30; k++){
+      var src = fxCtx.createBufferSource(), g = fxCtx.createGain(); src.buffer = buf;
+      g.gain.value = 0.05 + 0.22 * (k / 30); src.connect(g); g.connect(fxCtx.destination); src.start(t + k * 0.075);
+    }
+    var o = fxCtx.createOscillator(), og = fxCtx.createGain(); o.frequency.value = 110; og.gain.setValueAtTime(0.0001, t + 2.25); og.gain.exponentialRampToValueAtTime(0.3, t + 2.27); og.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
+    o.connect(og); og.connect(fxCtx.destination); o.start(t + 2.25); o.stop(t + 2.9);
+  } catch(e){}
+}
+function fxPlayJingle(name){
+  if(name === 'drumroll') fxDrumroll(); else if(FX_SOUNDS[name]) fxTone(FX_SOUNDS[name]);
+}
+function fxShowOverlay(p){
+  if(!p.media && !p.caption) return;
+  var $o = $('<div class="fxOverlay"></div>');
+  if(p.media){
+    if(p.mediaType === 'video') $o.append($('<video class="fxMediaEl" autoplay playsinline loop></video>').prop('muted', APP_MODE !== 'display').attr('src', p.media));
+    else $o.append($('<img class="fxMediaEl" alt="">').attr('src', p.media));
+  }
+  if(p.caption) $o.append($('<div class="fxCaptionBig"></div>').text(p.caption));
+  $('body').append($o);
+  setTimeout(function(){ $o.addClass('out'); }, Math.max(300, p.duration - 450));
+  setTimeout(function(){ $o.remove(); }, p.duration);
+}
+function onFxEvent(p){
+  if(!p) return;
+  var playHere = APP_MODE === 'display' || (APP_MODE === 'control' && !(fxStateRef && fxStateRef.displayConnected));
+  if(!playHere) return;
+  var ms = Math.max(500, Math.min(30000, p.duration || 3000));
+  if(p.animation) fxRunAnimation(p.animation, ms);
+  if(p.jingle) fxPlayJingle(p.jingle);
+  if(p.sound){ try { var a = new Audio(p.sound); a.play().catch(function(){}); setTimeout(function(){ a.pause(); }, ms + 2000); } catch(e){} }
+  fxShowOverlay(Object.assign({}, p, { duration: ms }));
+}

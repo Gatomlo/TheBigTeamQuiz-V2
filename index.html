@@ -349,6 +349,13 @@
               </div>
               <button id="openDisplayWindowButton" type="button" class="act wide"><svg class="i"><use href="#i-monitor"/></svg>Ouvrir l’écran d’affichage</button>
             </div>
+            <div class="fxCollect col-2 panel" id="fxPanel">
+              <h5 class="columnTitle">Effets <button type="button" id="fxManageButton" class="phoneBtn" title="Gérer mes effets (GIF, sons, images, vidéos)">⚙</button></h5>
+              <div id="fxButtons" class="fxButtons"></div>
+              <input type="text" id="fxCaptionInput" class="form-control form-control-sm" placeholder="Légende (facultatif), ex. Bravo les Tigres !" maxlength="80">
+              <label class="fxCheck"><input type="checkbox" id="fxPhonesInput"> Aussi sur les téléphones</label>
+              <small class="fxHelp">Raccourcis : touches 1 à 9</small>
+            </div>
             <div class="joinCollect panel">
               <h5 class="columnTitle">Rejoindre la partie</h5>
               <div class="text-center buzzerLinkBlock">
@@ -364,6 +371,38 @@
       </div>
     </div>
 	<!-- Modal reglages du vote de l'epreuve suivante -->
+	<div class="modal fade" id="fxLibraryModal" tabindex="-1" role="dialog" aria-hidden="true">
+		<div class="modal-dialog modal-lg" role="document">
+			<div class="modal-content">
+				<div class="modal-body">
+					<h5 class="modal-title">Mes effets</h5>
+					<p class="text-muted small mb-2">Créez vos effets : un GIF, une image ou une vidéo, un son, une animation et/ou un jingle, avec une légende. Ils apparaissent dans la boîte à effets et dans les règles automatiques des scénarios.</p>
+					<div class="fxLibLayout">
+						<ul id="fxLibList" class="fxLibList"></ul>
+						<div id="fxLibForm" class="fxLibForm">
+							<label class="fxLbl">Nom<input type="text" id="fxName" class="form-control form-control-sm" maxlength="60"></label>
+							<label class="fxLbl">Image, GIF ou vidéo<span class="fxFile"><button type="button" class="btn btn-outline-secondary btn-sm" id="fxMediaPick">Choisir…</button><span id="fxMediaName" class="fxFileName"></span><button type="button" class="btn btn-link btn-sm" id="fxMediaClear" hidden>retirer</button></span>
+								<input type="text" id="fxMediaUrl" class="form-control form-control-sm" placeholder="ou lien https://… (GIF, image, vidéo)"></label>
+							<label class="fxLbl">Son<span class="fxFile"><button type="button" class="btn btn-outline-secondary btn-sm" id="fxSoundPick">Choisir…</button><span id="fxSoundName" class="fxFileName"></span><button type="button" class="btn btn-link btn-sm" id="fxSoundClear" hidden>retirer</button></span></label>
+							<div class="fxTwo">
+								<label class="fxLbl">Animation<select id="fxAnimation" class="form-select form-select-sm"></select></label>
+								<label class="fxLbl">Jingle<select id="fxJingle" class="form-select form-select-sm"></select></label>
+								<label class="fxLbl">Durée (s)<input type="number" id="fxDuration" class="form-control form-control-sm" min="1" max="30" value="4"></label>
+							</div>
+							<label class="fxLbl">Légende par défaut <small>({team} = équipe concernée)</small><input type="text" id="fxCaption" class="form-control form-control-sm" maxlength="80"></label>
+							<input type="file" id="fxFileInput" hidden>
+							<div class="fxActions">
+								<button type="button" class="btn btn-primary btn-sm" id="fxSave">Enregistrer</button>
+								<button type="button" class="btn btn-outline-secondary btn-sm" id="fxTest">▶ Tester</button>
+								<button type="button" class="btn btn-outline-danger btn-sm" id="fxDelete">Supprimer</button>
+							</div>
+						</div>
+					</div>
+					<div class="text-end mt-2"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Fermer</button></div>
+				</div>
+			</div>
+		</div>
+	</div>
 	<div class="modal fade" id="voteSetupModal" tabindex="-1" role="dialog" aria-hidden="true">
 		<div class="modal-dialog" role="document">
 			<div class="modal-content">
@@ -738,6 +777,20 @@
                   <div><b id="atSumPts">0</b><span>pts max</span></div>
                 </div>
                 <ul class="atCheckList" id="atScCheck"></ul>
+
+                <details class="atDetails" id="atScFxBox">
+                  <summary>🎆 Effets automatiques</summary>
+                  <div class="atDBody">
+                    <label class="atSwitch"><input class="form-check-input" type="checkbox" id="atScFxEnabled"> <span>Activer les effets d'écran pour ce scénario <small>(sinon, seule la boîte à effets manuelle est disponible)</small></span></label>
+                    <label class="atSwitch"><input class="form-check-input" type="checkbox" id="atScFxPhones"> <span>Aussi sur les téléphones</span></label>
+                    <div id="atScFxRules" class="atFxRules"></div>
+                    <div class="atRow">
+                      <button id="atScFxAdd" type="button" class="atBtn atSm">+ Règle</button>
+                      <button id="atScFxSuggest" type="button" class="atBtn atSm">Règles conseillées</button>
+                    </div>
+                    <div class="atHelp">« Quand [événement] → jouer [effet] ». Légende : {team} = équipe concernée.</div>
+                  </div>
+                </details>
 
                 <details class="atDetails" id="atScSimBox">
                   <summary>🎬 Répétition générale</summary>

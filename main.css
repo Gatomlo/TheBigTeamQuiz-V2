@@ -1908,3 +1908,39 @@ body.a11yDisplay .displayTeamChip{ border:2px solid #fff; }
 #atelierModal .atSimRes{ margin-top:8px; font-size:13px; }
 #atelierModal .atSimWarn{ padding-left:16px; color:#a4302a; } #atelierModal .atSimOk{ color:#2e7d5b; font-weight:700; }
 #atelierModal .atSimEps{ padding-left:16px; font-size:12px; }
+
+/* ---- Effets d'ecran : boite a effets, bibliotheque, regles, moteur du projecteur ---- */
+.fxButtons{ display:grid; grid-template-columns:repeat(2,1fr); gap:5px; margin-bottom:8px; }
+.fxBtn{ position:relative; text-align:left; font-size:.78em; padding:5px 6px 5px 27px; border:1px solid rgba(128,128,128,.35); border-radius:7px; background:rgba(255,255,255,.06); color:inherit; cursor:pointer; line-height:1.2; }
+.fxBtn:hover, .fxBtn.sent{ background:rgba(255,147,79,.3); border-color:#FF934F; }
+.fxBtn kbd{ position:absolute; left:4px; top:50%; transform:translateY(-50%); font-size:.8em; padding:0 3px; background:rgba(0,0,0,.35); color:#fff; border-radius:3px; }
+.fxCheck{ display:flex; align-items:center; gap:6px; font-size:.82em; margin-top:6px; }
+.fxHelp{ display:block; opacity:.65; margin-top:4px; }
+.fxLibLayout{ display:grid; grid-template-columns:200px 1fr; gap:14px; }
+.fxLibList{ list-style:none; margin:0; padding:0; max-height:380px; overflow:auto; border:1px solid rgba(128,128,128,.3); border-radius:8px; }
+.fxLibList li{ padding:7px 10px; cursor:pointer; border-bottom:1px solid rgba(128,128,128,.15); font-size:.9em; }
+.fxLibList li.active, .fxLibList li:hover{ background:rgba(255,147,79,.25); }
+.fxLibList li.fxNew{ font-weight:700; }
+.fxLibForm{ display:flex; flex-direction:column; gap:8px; }
+.fxLbl{ display:flex; flex-direction:column; gap:3px; font-size:.85em; font-weight:600; }
+.fxFile{ display:flex; align-items:center; gap:8px; font-weight:400; }
+.fxFileName{ font-size:.9em; opacity:.8; }
+.fxTwo{ display:grid; grid-template-columns:1fr 1fr 90px; gap:8px; }
+.fxActions{ display:flex; gap:8px; margin-top:4px; }
+@media (max-width:700px){ .fxLibLayout{ grid-template-columns:1fr; } }
+#atelierModal .atFxRules{ display:flex; flex-direction:column; gap:8px; margin:8px 0; }
+#atelierModal .atFxRule{ display:grid; grid-template-columns:1fr; gap:4px; padding:6px; border:1px solid var(--line); border-radius:8px; }
+
+#atelierModal .atFxRule{ position:relative; }
+#atelierModal .atFxRule .atDel{ display:block; position:absolute; right:4px; top:-10px; padding:0 7px; background:var(--surface-2); }
+#fxCanvas{ position:fixed; inset:0; width:100vw; height:100vh; pointer-events:none; z-index:99990; }
+.fxFlash{ position:fixed; inset:0; background:#fff; z-index:99991; pointer-events:none; animation:fxFlashAnim .8s ease-out forwards; }
+@keyframes fxFlashAnim{ 0%{ opacity:.95; } 100%{ opacity:0; } }
+body.fxShake{ animation:fxShakeAnim .5s linear 3; }
+@keyframes fxShakeAnim{ 0%,100%{ transform:translate(0,0); } 20%{ transform:translate(-14px,6px); } 40%{ transform:translate(12px,-8px); } 60%{ transform:translate(-9px,-5px); } 80%{ transform:translate(8px,7px); } }
+.fxOverlay{ position:fixed; inset:0; z-index:99992; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; pointer-events:none; animation:fxPopIn .35s ease-out; }
+.fxOverlay.out{ opacity:0; transition:opacity .4s; }
+.fxMediaEl{ max-width:60vw; max-height:55vh; border-radius:14px; box-shadow:0 10px 40px rgba(0,0,0,.55); }
+.fxCaptionBig{ font-family:'Amatic SC',cursive; font-weight:700; font-size:clamp(40px,8vw,120px); color:#fff; text-align:center; padding:0 3vw; text-shadow:0 4px 0 #E0701F,0 0 30px rgba(0,0,0,.75); line-height:1.05; }
+@keyframes fxPopIn{ 0%{ transform:scale(.6); opacity:0; } 70%{ transform:scale(1.06); opacity:1; } 100%{ transform:scale(1); } }
+@media (prefers-reduced-motion: reduce){ body.fxShake, .fxOverlay{ animation:none; } }

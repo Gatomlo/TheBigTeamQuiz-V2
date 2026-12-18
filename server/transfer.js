@@ -20,7 +20,7 @@ const TYPES = ['buzzer', 'qcm', 'direct'];
 const str = (v, max) => (typeof v === 'string' && v.trim() ? v.slice(0, max || 5000) : null);
 
 function create(deps) {
-  const { db, gm, uploadsDir, frontRoot, normalizeVoteSettings, normalizeMedia, uploadExt } = deps;
+  const { db, gm, fx, uploadsDir, frontRoot, normalizeVoteSettings, normalizeMedia, uploadExt } = deps;
 
   // Fichier local d'une reference de media (/uploads/x, medias/x, pictures/x) ; null si externe ou introuvable.
   function localFile(ref) {
@@ -73,10 +73,21 @@ function create(deps) {
         host_note: q.host_note, hint: q.hint, teaser: q.teaser, media_url: q.media_url, media_start: q.media_start
       }))
     }));
+    // Effets personnalises references par les regles des scenarios exportes (avec leurs medias).
+    const fxKeys = new Set();
+    const scenarioFx = {};
+    scenarios.forEach((s) => {
+      scenarioFx[s.id] = fx.normalizeRules(s.fx_rules);
+      scenarioFx[s.id].rules.forEach((r) => { if (!fx.BUILTIN.some((b) => b.id === r.fx)) fxKeys.add(r.fx); });
+    });
+    const fxLib = db.prepare('SELECT * FROM fx_library').all().filter((row) => fxKeys.has(row.key)).map((row) => ({
+      key: row.key, name: row.name, media: row.media ? mediaName(row.media) : null, sound: row.sound ? mediaName(row.sound) : null,
+      animation: row.animation, jingle: row.jingle, duration: row.duration, caption: row.caption
+    }));
     const doc = {
-      format: FORMAT, version: 1, exported_at: new Date().toISOString(), epreuves,
+      format: FORMAT, version: 1, exported_at: new Date().toISOString(), epreuves, fx: fxLib,
       scenarios: scenarios.map((s) => ({
-        name: s.name, show_menu_on_display: !!s.show_menu_on_display, vote_settings: normalizeVoteSettings(s.vote_settings),
+        name: s.name, show_menu_on_display: !!s.show_menu_on_display, vote_settings: normalizeVoteSettings(s.vote_settings), fx_rules: scenarioFx[s.id],
         epreuves: linkRows[s.id].map((l) => ({
           name: l.epreuve_name, response_type_override: l.response_type_override, default_points_override: l.default_points_override,
           mode_override: gm.sanitizeOverride(l.mode_override)
@@ -182,11 +193,20 @@ function create(deps) {
 
     db.exec('BEGIN');
     try {
+      (Array.isArray(doc.fx) ? doc.fx : []).slice(0, 200).forEach((f) => {
+        if (!f || typeof f.key !== 'string' || !/^[\w\-]{3,60}$/.test(f.key)) return;
+        if (db.prepare('SELECT 1 FROM fx_library WHERE key = ?').get(f.key)) return;
+        report.fx = (report.fx || 0) + 1;
+        const c = fx.normalizeCustom({ name: f.name, media: importMedia(f.media), sound: importMedia(f.sound), animation: f.animation, jingle: f.jingle, duration: (Number(f.duration) || 4000) / 1000, caption: f.caption });
+        if (!c || o.dry) return;
+        db.prepare('INSERT INTO fx_library (key, name, media, sound, animation, jingle, duration, caption) VALUES (?,?,?,?,?,?,?,?)')
+          .run(f.key, c.name, c.media, c.sound, c.animation, c.jingle, c.duration, c.caption || null);
+      });
       (doc.epreuves || []).forEach((e) => {
         if (!e || !str(e.name, 200)) { report.warnings.push('Epreuve sans nom ignoree.'); return; }
         resolveEp(e.name, false);
       });
-      const insSc = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings) VALUES (?,?,?)');
+      const insSc = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings, fx_rules) VALUES (?,?,?,?)');
       const insLink = db.prepare('INSERT INTO scenario_epreuves (scenario_id, epreuve_id, order_index, response_type_override, default_points_override, mode_override) VALUES (?,?,?,?,?,?)');
       (doc.scenarios || []).forEach((s) => {
         if (!s || !str(s.name, 200)) { report.warnings.push('Scenario sans nom ignore.'); return; }
@@ -202,7 +222,7 @@ function create(deps) {
           links.push({ id, l });
         });
         if (!o.dry) {
-          const sid = Number(insSc.run(finalName, s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings))).lastInsertRowid);
+          const sid = Number(insSc.run(finalName, s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules))).lastInsertRowid);
           links.forEach(({ id, l }, i) => {
             const ov = gm.sanitizeOverride(l.mode_override);
             insLink.run(sid, id, i, TYPES.includes(l.response_type_override) ? l.response_type_override : null,
