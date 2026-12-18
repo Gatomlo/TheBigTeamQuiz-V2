@@ -240,3 +240,22 @@ test('console d\'effets : effets masques memorises cote serveur', async () => {
   assert.equal((await api('PUT', '/api/fx-console', { hidden: 'x' }))._status, 400);
   await api('PUT', '/api/fx-console', { hidden: [] });
 });
+
+test('effets integres : modifier, retablir l\'original, supprimer, restaurer', async () => {
+  const lib = () => api('GET', '/api/fx');
+  assert.deepEqual((await lib()).removed, []);
+  assert.equal((await api('PUT', '/api/fx/confetti', { name: 'Confettis dores', animation: 'confetti', jingle: 'fanfare', duration: 5, caption: 'Bravo' })).ok, true);
+  assert.equal((await lib()).library.find((e) => e.key === 'confetti').name, 'Confettis dores');
+  await api('DELETE', '/api/fx/confetti?restore=1');
+  assert.equal((await lib()).library.some((e) => e.key === 'confetti'), false);
+  assert.deepEqual((await lib()).removed, []);
+  await api('DELETE', '/api/fx/flash');
+  assert.deepEqual((await lib()).removed, ['flash']);
+  const lim = (await api('GET', '/api/fx')).builtin.length; assert.ok(lim >= 11);
+  ctl.emit('play-fx', { fx: 'flash' }); await sleep(200);
+  assert.equal(display.fxs.filter((f) => f.fx === 'flash').length, 0, 'effet supprime : rien n\'est envoye');
+  await api('POST', '/api/fx-restore', {});
+  assert.deepEqual((await lib()).removed, []);
+  ctl.emit('play-fx', { fx: 'flash' });
+  await untilFx(display, 1, 'flash restaure');
+});

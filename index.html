@@ -384,7 +384,7 @@
 						<div class="fxGifHelp">Les touches 1 à 9 suivent l'ordre de la console. Un effet masqué reste utilisable par les règles automatiques des scénarios.</div>
 					</details>
 					<div class="fxLibLayout">
-						<ul id="fxLibList" class="fxLibList"></ul>
+						<div class="fxLibSide"><ul id="fxLibList" class="fxLibList"></ul><button type="button" class="btn btn-link btn-sm" id="fxRestoreRemoved" hidden>↺ Restaurer les effets supprimés</button></div>
 						<div id="fxLibForm" class="fxLibForm">
 							<label class="fxLbl">Nom<input type="text" id="fxName" class="form-control form-control-sm" maxlength="60"></label>
 							<label class="fxLbl">Image, GIF ou vidéo<span class="fxFile"><button type="button" class="btn btn-outline-secondary btn-sm" id="fxMediaPick">Choisir…</button><span id="fxMediaName" class="fxFileName"></span><button type="button" class="btn btn-link btn-sm" id="fxMediaClear" hidden>retirer</button></span>
@@ -403,6 +403,7 @@
 								</div>
 							</div>
 							<label class="fxLbl">Son<span class="fxFile"><button type="button" class="btn btn-outline-secondary btn-sm" id="fxSoundPick">Choisir…</button><span id="fxSoundName" class="fxFileName"></span><button type="button" class="btn btn-link btn-sm" id="fxSoundClear" hidden>retirer</button></span></label>
+							<div id="fxSoundStatus" class="fxSoundStatus"><span id="fxSoundState"></span><audio id="fxSoundPlayer" controls preload="none" hidden></audio></div>
 							<div class="fxGif">
 								<button type="button" class="btn btn-outline-secondary btn-sm" id="fxSndToggle">🔍 Chercher un son (Freesound)</button>
 								<div id="fxSndPanel" class="fxGifPanel" hidden>
@@ -427,6 +428,7 @@
 								<button type="button" class="btn btn-primary btn-sm" id="fxSave">Enregistrer</button>
 								<button type="button" class="btn btn-outline-secondary btn-sm" id="fxTest">▶ Tester</button>
 								<button type="button" class="btn btn-outline-danger btn-sm" id="fxDelete">Supprimer</button>
+								<button type="button" class="btn btn-outline-secondary btn-sm" id="fxRestore" hidden>↺ Rétablir l'original</button>
 							</div>
 						</div>
 					</div>

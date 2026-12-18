@@ -92,9 +92,12 @@ function normalizeCustom(raw) {
 }
 
 // Message envoye aux ecrans. library : { cle: ligne de bibliotheque } ; ctx : { team }.
-function buildPayload(fxId, caption, ctx, library) {
-  const b = BUILTIN_BY_ID[fxId];
-  const custom = !b && library && library[fxId];
+// Un effet integre peut etre modifie (ligne de bibliotheque de meme cle : elle l'emporte) ou supprime (liste `removed`).
+function buildPayload(fxId, caption, ctx, library, removed) {
+  const over = library && library[fxId];
+  const b = over ? null : BUILTIN_BY_ID[fxId];
+  if (b && removed && removed.has(fxId)) return null;
+  const custom = over || null;
   if (!b && !custom) return null;
   const e = b || custom;
   const text = (caption || (custom ? custom.caption : '') || '').replace(/\{team\}/g, (ctx && ctx.team) || '').trim();
@@ -122,4 +125,4 @@ function createThrottle(gapMs) {
   };
 }
 
-module.exports = { EVENTS, BUILTIN, ANIMATIONS, JINGLES, SUGGESTED_RULES, normalizeRules, normalizeCustom, buildPayload, matchRules, createThrottle, safeUrl, mediaTypeOf };
+module.exports = { BUILTIN_BY_ID, EVENTS, BUILTIN, ANIMATIONS, JINGLES, SUGGESTED_RULES, normalizeRules, normalizeCustom, buildPayload, matchRules, createThrottle, safeUrl, mediaTypeOf };

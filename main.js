@@ -3716,7 +3716,7 @@ function displayFx(state){
 // Effets d'ecran : boite a effets de l'animateur, bibliotheque personnelle, regles automatiques par scenario
 // (Atelier) et moteur d'animations / jingles du projecteur. Serveur : server/fx.js.
 // =====================================================================================================
-var fxCatalog = { builtin: [], library: [], events: [], suggested: [], animations: [], jingles: [], hidden: [] };
+var fxCatalog = { builtin: [], library: [], events: [], suggested: [], animations: [], jingles: [], hidden: [], removed: [] };
 var fxStateRef = null;
 var FX_ANIM_LABELS = { confetti: 'Confettis', fireworks: 'Feu d\'artifice', stars: 'Étoiles', flash: 'Flash', shake: 'Tremblement', rain: 'Pluie' };
 var FX_JINGLE_LABELS = { win: 'Victoire', fanfare: 'Fanfare', lose: 'Raté', drumroll: 'Roulement de tambour', reveal: 'Révélation' };
@@ -3729,10 +3729,21 @@ function loadFxCatalog(){
     return c;
   }).catch(function(){});
 }
-function fxAllEffects(){ return fxCatalog.builtin.concat(fxCatalog.library.map(function(e){ return { id: e.key, label: '⭐ ' + e.name, custom: true }; })); }
+function fxAllEffects(){ return fxBuiltinsShown().concat(fxCustomsShown().map(function(e){ return { id: e.key, label: '⭐ ' + e.name, custom: true }; })); }
+// Effets integres : ils peuvent etre modifies (une ligne de bibliotheque de meme cle les remplace) ou supprimes (catalogue.removed).
+function fxOverrideOf(id){ return fxCatalog.library.filter(function(e){ return e.key === id; })[0] || null; }
+function fxIsBuiltinId(id){ return fxCatalog.builtin.some(function(b){ return b.id === id; }); }
+function fxBuiltinsShown(){
+  var removed = fxCatalog.removed || [];
+  return fxCatalog.builtin.filter(function(b){ return removed.indexOf(b.id) < 0; }).map(function(b){
+    var o = fxOverrideOf(b.id); return { id: b.id, label: o ? o.name : b.label, builtin: true, overridden: !!o };
+  });
+}
+function fxCustomsShown(){ return fxCatalog.library.filter(function(e){ return !fxIsBuiltinId(e.key); }); }
 function fxOptionsHtml(selected){
-  var h = '<optgroup label="Effets intégrés">' + fxCatalog.builtin.map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.label) + '</option>'; }).join('') + '</optgroup>';
-  if(fxCatalog.library.length) h += '<optgroup label="Mes effets">' + fxCatalog.library.map(function(e){ return '<option value="' + e.key + '">' + escapeHtml(e.name) + '</option>'; }).join('') + '</optgroup>';
+  var h = '<optgroup label="Effets intégrés">' + fxBuiltinsShown().map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.label) + '</option>'; }).join('') + '</optgroup>';
+  var c = fxCustomsShown();
+  if(c.length) h += '<optgroup label="Mes effets">' + c.map(function(e){ return '<option value="' + e.key + '">' + escapeHtml(e.name) + '</option>'; }).join('') + '</optgroup>';
   return h;
 }
 
@@ -3788,26 +3799,39 @@ function fxFillForm(e){
   $('#fxDuration').val(e ? Math.round(e.duration / 100) / 10 : 4); $('#fxCaption').val(e && e.caption || '');
   fxRefreshFiles();
   $('#fxDelete').prop('hidden', !e);
+  $('#fxRestore').prop('hidden', !(e && fxIsBuiltinId(e.key) && fxOverrideOf(e.key)));
   $('#fxLibList li').removeClass('active').filter('[data-key="' + (fxEditKey || '') + '"]').addClass('active');
 }
 function fxRefreshFiles(){
   $('#fxMediaName').text(/^\/uploads\//.test(fxForm.media || '') ? fxFileLabel(fxForm.media) : '');
   $('#fxMediaUrl').val(/^https:/.test(fxForm.media || '') ? fxForm.media : '');
-  $('#fxSoundName').text(fxFileLabel(fxForm.sound));
+  $('#fxSoundName').text('');
+  var $pl = $('#fxSoundPlayer');
+  if(fxForm.sound){ $('#fxSoundState').text('🔊 Son associé à cet effet :'); $pl.attr('src', fxAbsUrl(fxForm.sound)).prop('hidden', false); }
+  else { $('#fxSoundState').text('🔇 Aucun son (animation et jingle intégré uniquement)'); try { $pl[0].pause(); } catch(e){} $pl.removeAttr('src').prop('hidden', true); }
   $('#fxMediaClear').prop('hidden', !fxForm.media); $('#fxSoundClear').prop('hidden', !fxForm.sound);
 }
+function fxEditable(key){
+  var o = fxOverrideOf(key); if(o) return o;
+  var b = fxCatalog.builtin.filter(function(x){ return x.id === key; })[0];
+  return b ? { key: b.id, name: b.label, media: null, sound: null, animation: b.animation, jingle: b.jingle, duration: b.duration, caption: '' } : null;
+}
 function renderFxLibList(){
-  $('#fxLibList').html('<li class="fxNew" data-key="">＋ Nouvel effet</li>' + fxCatalog.library.map(function(e){
-    return '<li data-key="' + e.key + '">⭐ ' + escapeHtml(e.name) + '</li>';
-  }).join(''));
+  var html = '<li class="fxNew" data-key="">＋ Nouvel effet</li><li class="fxGroup">Intégrés</li>' + fxBuiltinsShown().map(function(e){
+    return '<li data-key="' + escapeHtml(e.id) + '">' + escapeHtml(e.label) + (e.overridden ? ' <small>(modifié)</small>' : '') + '</li>';
+  }).join('');
+  var c = fxCustomsShown();
+  if(c.length) html += '<li class="fxGroup">Mes effets</li>' + c.map(function(e){ return '<li data-key="' + e.key + '">⭐ ' + escapeHtml(e.name) + '</li>'; }).join('');
+  $('#fxLibList').html(html);
   $('#fxLibList li').removeClass('active').filter('[data-key="' + (fxEditKey || '') + '"]').addClass('active');
+  $('#fxRestoreRemoved').prop('hidden', !(fxCatalog.removed || []).length);
 }
 $('#manageEffectsButton').on('click', function(){
   loadFxCatalog().then(function(){ fxFillSelects(); renderFxLibList(); renderFxConsoleList(); fxFillForm(null); $('#fxLibraryModal').modal('show'); });
 });
 $(document).on('click', '#fxLibList li', function(){
   var key = $(this).attr('data-key');
-  fxFillForm(key ? fxCatalog.library.filter(function(e){ return e.key === key; })[0] : null);
+  if(key) fxFillForm(fxEditable(key)); else fxFillForm(null);
 });
 $('#fxMediaPick').on('click', function(){ fxPickTarget = 'media'; $('#fxFileInput').attr('accept', 'image/*,video/*').val('').trigger('click'); });
 $('#fxSoundPick').on('click', function(){ fxPickTarget = 'sound'; $('#fxFileInput').attr('accept', 'audio/*').val('').trigger('click'); });
@@ -3831,7 +3855,7 @@ $('#fxSave').on('click', function(){
   if(!payload.name){ showToast('Donnez un nom à l\'effet.', 'error'); return; }
   var req = fxEditKey ? atApi('PUT', '/api/fx/' + fxEditKey, payload).then(function(){ return fxEditKey; }) : atApi('POST', '/api/fx', payload).then(function(r){ return r.key; });
   req.then(function(key){
-    return loadFxCatalog().then(function(){ fxEditKey = key; renderFxLibList(); showToast('Effet enregistré.', 'success'); });
+    return loadFxCatalog().then(function(){ fxEditKey = key; renderFxLibList(); renderFxConsoleList(); fxFillForm(fxEditable(key)); showToast('Effet enregistré.', 'success'); });
   }).catch(function(){ showToast('Effet refusé : ajoutez un média, un son, une animation ou un jingle (liens en https uniquement).', 'error'); });
 });
 $('#fxTest').on('click', function(){
@@ -3839,8 +3863,16 @@ $('#fxTest').on('click', function(){
   fxSend(fxEditKey);
 });
 $('#fxDelete').on('click', function(){
-  if(!fxEditKey || !confirm('Supprimer cet effet ? Les règles qui l\'utilisent seront sans effet.')) return;
-  atApi('DELETE', '/api/fx/' + fxEditKey).then(function(){ return loadFxCatalog(); }).then(function(){ fxFillForm(null); renderFxLibList(); });
+  if(!fxEditKey || !confirm('Supprimer cet effet ? Les règles qui l\'utilisent seront sans effet.' + (fxIsBuiltinId(fxEditKey) ? ' (Un effet intégré supprimé peut être restauré.)' : ''))) return;
+  atApi('DELETE', '/api/fx/' + fxEditKey).then(function(){ return loadFxCatalog(); }).then(function(){ fxFillForm(null); renderFxLibList(); renderFxConsoleList(); });
+});
+$('#fxRestore').on('click', function(){
+  if(!fxEditKey || !fxIsBuiltinId(fxEditKey)) return;
+  var key = fxEditKey;
+  atApi('DELETE', '/api/fx/' + key + '?restore=1').then(function(){ return loadFxCatalog(); }).then(function(){ fxFillForm(fxEditable(key)); renderFxLibList(); renderFxConsoleList(); showToast('Effet d\'origine rétabli.', 'success'); });
+});
+$('#fxRestoreRemoved').on('click', function(){
+  atApi('POST', '/api/fx-restore', {}).then(function(){ return loadFxCatalog(); }).then(function(){ renderFxLibList(); renderFxConsoleList(); showToast('Effets intégrés restaurés.', 'success'); });
 });
 
 // ---- Recherche de GIF (GIPHY, via le serveur : la cle n'est jamais dans la page) ----

@@ -757,6 +757,11 @@ const STRICT_CONTROL = process.env.STRICT_CONTROL === '1';
 
 // ---- Bibliotheque d'effets d'ecran ----
 // Effets masques de la console de l'animateur (ils restent utilisables par les regles automatiques).
+function fxRemoved() {
+  try { const row = getSettingStmt.get('fx_builtin_removed'); const a = row && row.value ? JSON.parse(row.value) : []; return new Set((Array.isArray(a) ? a : []).filter((x) => fxMod.BUILTIN_BY_ID[x])); } catch (e) { return new Set(); }
+}
+function setFxRemoved(set) { setSettingStmt.run('fx_builtin_removed', JSON.stringify([...set])); }
+app.post('/api/fx-restore', (req, res) => { setFxRemoved(new Set()); res.json({ removed: [] }); });
 function fxConsoleHidden() {
   try { const row = getSettingStmt.get('fx_console_hidden'); const a = row && row.value ? JSON.parse(row.value) : []; return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 200) : []; } catch (e) { return []; }
 }
@@ -770,7 +775,7 @@ app.put('/api/fx-console', (req, res) => {
 app.get('/api/fx', (req, res) => {
   res.json({
     events: fxMod.EVENTS, builtin: fxMod.BUILTIN, animations: fxMod.ANIMATIONS, jingles: fxMod.JINGLES, suggested: fxMod.SUGGESTED_RULES,
-    hidden: fxConsoleHidden(),
+    hidden: fxConsoleHidden(), removed: [...fxRemoved()],
     library: db.prepare('SELECT * FROM fx_library ORDER BY name').all().map((row) => Object.assign({ key: row.key }, fxRowToCustom(row) || { name: row.name }))
   });
 });
@@ -788,12 +793,16 @@ app.post('/api/fx', (req, res) => {
   res.json({ key });
 });
 app.put('/api/fx/:key', (req, res) => {
-  if (!db.prepare('SELECT 1 FROM fx_library WHERE key = ?').get(req.params.key)) return res.status(404).json({ error: 'not found' });
+  const builtin = !!fxMod.BUILTIN_BY_ID[req.params.key];
+  if (!builtin && !db.prepare('SELECT 1 FROM fx_library WHERE key = ?').get(req.params.key)) return res.status(404).json({ error: 'not found' });
   if (!saveFx(req.params.key, req.body)) return res.status(400).json({ error: 'invalid' });
+  if (builtin) { const r = fxRemoved(); if (r.delete(req.params.key)) setFxRemoved(r); }
   res.json({ ok: true });
 });
+// Effet perso : supprime. Effet integre : supprime (masque) ; avec ?restore=1, seule la modification est annulee (retour a l'original).
 app.delete('/api/fx/:key', (req, res) => {
   db.prepare('DELETE FROM fx_library WHERE key = ?').run(req.params.key);
+  if (fxMod.BUILTIN_BY_ID[req.params.key] && req.query.restore !== '1') { const r = fxRemoved(); r.add(req.params.key); setFxRemoved(r); }
   res.json({ ok: true });
 });
 
@@ -1829,7 +1838,7 @@ function fireFx(event, ctx) {
   if (!rules.length) return;
   const lib = fxLibraryMap();
   rules.forEach((r) => {
-    const payload = fxMod.buildPayload(r.fx, r.caption, ctx || {}, lib);
+    const payload = fxMod.buildPayload(r.fx, r.caption, ctx || {}, lib, fxRemoved());
     if (payload) emitFx(Object.assign(payload, { phones: settings.phones, event }));
   });
 }
@@ -2262,7 +2271,7 @@ io.on('connection', (socket) => {
   // Declenchement manuel d'un effet (boite a effets du gestionnaire) : { fx, caption, phones }.
   socket.on('play-fx', (payload) => {
     const p = payload && typeof payload === 'object' ? payload : {};
-    const built = fxMod.buildPayload(String(p.fx || ''), String(p.caption || '').slice(0, 80), { team: '' }, fxLibraryMap());
+    const built = fxMod.buildPayload(String(p.fx || ''), String(p.caption || '').slice(0, 80), { team: '' }, fxLibraryMap(), fxRemoved());
     if (built) emitFx(Object.assign(built, { phones: !!p.phones, event: 'manual' }));
   });
   socket.on('resume-game', () => { if (restoreSnapshot()) broadcastState(); });
