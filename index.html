@@ -626,6 +626,13 @@
     <div class="modal fade" id="atelierModal" tabindex="-1" role="dialog" aria-labelledby="atelierTitle" aria-hidden="true">
       <div class="modal-dialog modal-fullscreen" role="document">
         <div class="modal-content atelier">
+          <div id="atTrash" class="atChoice" hidden role="dialog" aria-modal="true" aria-labelledby="atTrashTitle">
+      <div class="atChoiceBox atTrashBox">
+        <h3 id="atTrashTitle">Corbeille et sauvegardes</h3>
+        <p class="atHelp">Une copie (avec les médias) est gardée 30 jours avant toute suppression ou mise à jour par import.</p>
+        <ul id="atTrashList" class="atTrashList"></ul>
+        <div class="atRow atRowEnd"><button type="button" class="atBtn" id="atTrashClose">Fermer</button></div>
+      </div></div>
           <div id="atImportChoice" class="atChoice" hidden role="dialog" aria-modal="true" aria-labelledby="atImportChoiceTitle">
       <div class="atChoiceBox">
         <h3 id="atImportChoiceTitle">Importer une archive</h3>
@@ -660,6 +667,7 @@
                     <div class="atMenu"><button type="button" class="atBtn atSm" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Autres actions" title="Autres actions">⋯</button>
                       <div class="atMenuList atRight" hidden role="menu">
                         <button type="button" id="atExportAllButton" role="menuitem">⬇ Tout exporter (épreuves + scénarios)</button>
+                        <button type="button" id="atTrashButton" role="menuitem">♻ Corbeille et sauvegardes…</button>
                       </div></div>
                   </div></header>
                 <div class="atPad">

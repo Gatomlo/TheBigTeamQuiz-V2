@@ -335,6 +335,8 @@ app.put('/api/epreuves/:id', (req, res) => {
 });
 
 app.delete('/api/epreuves/:id', (req, res) => {
+  const epName = (db.prepare('SELECT name FROM epreuves WHERE id = ?').get(req.params.id) || {}).name;
+  if (epName) trashSave('epreuve ' + epName, { epreuves: [Number(req.params.id)] });
   deleteQuestionsForEpreuveStmt.run(req.params.id);
   deleteScenarioEpreuvesForEpreuveStmt.run(req.params.id);
   deleteEpreuveStmt.run(req.params.id);
@@ -503,6 +505,8 @@ function usedUploadNames() {
 // (celles utilisees par un autre scenario sont conservees), leurs questions et leurs medias devenus orphelins.
 app.delete('/api/scenarios/:id', (req, res) => {
   const id = Number(req.params.id);
+  const scName = (db.prepare('SELECT name FROM scenarios WHERE id = ?').get(id) || {}).name;
+  if (scName) trashSave('scenario ' + scName, { scenarios: [id] });
   const result = { ok: true, deletedEpreuves: [], keptEpreuves: [], deletedMedias: 0 };
   let candidateMedias = [];
   if (req.query.withEpreuves === '1') {
@@ -638,6 +642,44 @@ app.post('/api/sound-import', async (req, res) => {
 const transfer = transferFactory.create({
   db, gm, fx: fxMod, uploadsDir, frontRoot: path.join(__dirname, '..'), normalizeVoteSettings, normalizeMedia, uploadExt: UPLOAD_EXT
 });
+// ---- Corbeille : copie de securite (archive ZIP avec medias) avant toute suppression ou mise a jour par import ----
+const trashDir = path.join(dataDir, 'trash');
+const TRASH_KEEP_MS = 30 * 24 * 3600 * 1000;
+function trashSave(label, selection) {
+  try {
+    const { zip } = transfer.buildExport(selection);
+    if (!fs.existsSync(trashDir)) fs.mkdirSync(trashDir, { recursive: true });
+    const slug = String(label || 'element').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'element';
+    const file = new Date().toISOString().replace(/[:.]/g, '-') + '__' + slug + '.zip';
+    fs.writeFileSync(path.join(trashDir, file), zip);
+    fs.readdirSync(trashDir).forEach((f) => {
+      const p = path.join(trashDir, f);
+      try { if (Date.now() - fs.statSync(p).mtimeMs > TRASH_KEEP_MS) fs.unlinkSync(p); } catch (e) { /* ignore */ }
+    });
+    return file;
+  } catch (e) { console.error('Corbeille : sauvegarde impossible', e.message); return null; }
+}
+const TRASH_FILE_RE = /^[\w.\-]+\.zip$/;
+app.get('/api/trash', (req, res) => {
+  if (!fs.existsSync(trashDir)) return res.json([]);
+  res.json(fs.readdirSync(trashDir).filter((f) => TRASH_FILE_RE.test(f)).map((f) => {
+    const st = fs.statSync(path.join(trashDir, f));
+    return { file: f, label: f.split('__')[1].replace(/\.zip$/, '').replace(/-/g, ' '), at: st.mtime.toISOString(), size: st.size };
+  }).sort((a, b) => b.at.localeCompare(a.at)));
+});
+app.post('/api/trash/:file/restore', (req, res) => {
+  if (!TRASH_FILE_RE.test(req.params.file)) return res.status(400).json({ error: 'Nom invalide' });
+  const p = path.join(trashDir, req.params.file);
+  if (!fs.existsSync(p)) return res.status(404).json({ error: 'Introuvable' });
+  try { res.json(transfer.runImport(fs.readFileSync(p), { conflict: 'replace' })); }
+  catch (e) { res.status(400).json({ error: e.message || 'Restauration impossible' }); }
+});
+app.delete('/api/trash/:file', (req, res) => {
+  if (!TRASH_FILE_RE.test(req.params.file)) return res.status(400).json({ error: 'Nom invalide' });
+  try { fs.unlinkSync(path.join(trashDir, req.params.file)); } catch (e) { /* deja absent */ }
+  res.json({ ok: true });
+});
+
 // GET /api/export?epreuves=1,2&scenarios=3  (sans parametre : tout) -> archive .zip
 app.get('/api/export', (req, res) => {
   const ids = (v) => String(v || '').split(',').map(Number).filter((n) => n > 0);
@@ -652,6 +694,14 @@ app.get('/api/export', (req, res) => {
 app.post('/api/import', express.raw({ type: () => true, limit: '600mb' }), (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Aucun fichier recu' });
   try {
+    const conflict = ['copy', 'replace'].includes(req.query.conflict) ? req.query.conflict : 'skip';
+    if (conflict === 'replace' && req.query.dry !== '1') {
+      const preview = transfer.runImport(req.body, { dry: true, conflict });
+      const epNames = preview.epreuves.replaced || [], scNames = preview.scenarios.replaced || [];
+      const idsOf = (table, names) => names.map((n) => (db.prepare('SELECT id FROM ' + table + ' WHERE name = ?').get(n) || {}).id).filter(Boolean);
+      const sel = { epreuves: idsOf('epreuves', epNames), scenarios: idsOf('scenarios', scNames) };
+      if (sel.epreuves.length || sel.scenarios.length) trashSave('avant mise a jour', sel);
+    }
     res.json(transfer.runImport(req.body, { dry: req.query.dry === '1', conflict: ['copy', 'replace'].includes(req.query.conflict) ? req.query.conflict : 'skip' }));
   } catch (e) { res.status(400).json({ error: e.message || 'Import impossible' }); }
 });

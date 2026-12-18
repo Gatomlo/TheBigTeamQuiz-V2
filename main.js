@@ -4026,6 +4026,29 @@ function atReloadAfterImport(){
     loadScenariosList();
   });
 }
+function atTrashLoad(){
+  fetch(BUZZ_SERVER_URL + '/api/trash').then(function(r){ return r.json(); }).then(function(list){
+    $('#atTrashList').html(list.length ? list.map(function(t){
+      return '<li data-file="' + escapeHtml(t.file) + '"><div class="atGrow"><b>' + escapeHtml(t.label) + '</b><br><small>' + new Date(t.at).toLocaleString('fr-BE') + ' · ' + (t.size / 1048576).toFixed(1) + ' Mo</small></div>' +
+        '<button type="button" class="atBtn atSm atPri" data-restore>Restaurer</button><button type="button" class="atBtn atSm atDel" data-purge aria-label="Supprimer définitivement">✕</button></li>';
+    }).join('') : '<li class="atNone">La corbeille est vide.</li>');
+  });
+}
+$('#atTrashButton').on('click', function(){ $('#atTrash').prop('hidden', false); atTrashLoad(); });
+$('#atTrashClose').on('click', function(){ $('#atTrash').prop('hidden', true); });
+$('#atTrashList').on('click', '[data-restore]', function(){
+  var file = $(this).closest('li').attr('data-file');
+  if(!confirm('Restaurer cette sauvegarde ? Les éléments de même nom seront remplacés par la copie.')) return;
+  fetch(BUZZ_SERVER_URL + '/api/trash/' + encodeURIComponent(file) + '/restore', { method: 'POST' }).then(function(r){ return r.json(); }).then(function(d){
+    if(d.error) throw new Error(d.error);
+    return atReloadAfterImport().then(function(){ showToast('Sauvegarde restaurée.', 'success'); $('#atTrash').prop('hidden', true); });
+  }).catch(function(err){ alert('Restauration impossible : ' + err.message); });
+});
+$('#atTrashList').on('click', '[data-purge]', function(){
+  var file = $(this).closest('li').attr('data-file');
+  if(!confirm('Supprimer définitivement cette sauvegarde ?')) return;
+  fetch(BUZZ_SERVER_URL + '/api/trash/' + encodeURIComponent(file), { method: 'DELETE' }).then(atTrashLoad);
+});
 var atImportPending = null;
 $('#atImportFile').on('change', function(){
   var file = this.files && this.files[0]; if(!file) return;
