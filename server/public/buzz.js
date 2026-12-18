@@ -402,6 +402,14 @@ function render() {
     directAnswerBlock.hidden = true;
     return;
   }
+  if (game && game.current && !game.epreuveStarted) {
+    // Epreuve choisie mais pas encore lancee : rien n'est devoile, on patiente.
+    qcmAnswerBlock.hidden = true;
+    directAnswerBlock.hidden = true;
+    buzzerAnswerBlock.hidden = false;
+    setButtonState('waiting', 'Préparez-vous ! L\'épreuve « ' + game.current.epreuveName + ' » va commencer…');
+    return;
+  }
   const responseType = (game && game.current) ? game.current.responseType : 'buzzer';
   const myMode = modeInfo && modeInfo.teams ? modeInfo.teams[myTeam] : null;
   buzzerAnswerBlock.hidden = responseType !== 'buzzer';

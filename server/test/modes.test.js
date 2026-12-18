@@ -381,3 +381,22 @@ test('descriptif d\'epreuve : visible de l\'animateur et des listes du scenario,
   const p = await until(phone, (s) => s.game.epreuveStarted && s.game.current, 'epreuve tel');
   assert.equal(p.game.current.epreuveDescription, null);
 });
+
+test('epreuve choisie mais pas lancee : la question n\'est envoyee ni aux telephones ni au display', async () => {
+  const { id: epId } = await api('POST', '/api/epreuves', { name: 'Pas lancee', response_type: 'qcm' });
+  await api('POST', `/api/epreuves/${epId}/questions`, qcm('QUESTION SECRETE'));
+  const { id: scId } = await api('POST', '/api/scenarios', { name: 'ScL', epreuves: [{ epreuve_id: epId }] });
+  ctl.emit('launch-scenario', scId);
+  await until(ctl, (s) => s.game.hasScenario && s.game.menuVisible, 'scenario');
+  ctl.emit('launch-epreuve', epId);
+  const c = await until(ctl, (s) => !s.game.menuVisible && !s.game.epreuveStarted && s.game.current, 'epreuve armee');
+  assert.equal(c.game.current.question.text, 'QUESTION SECRETE'); // l'animateur peut previsualiser
+  const p = await until(phone, (s) => !s.game.menuVisible && !s.game.epreuveStarted && s.game.current, 'tel');
+  assert.equal(p.game.current.question.text, null);
+  assert.equal(p.game.current.question.qcm_options, null);
+  const d = await until(display, (s) => !s.game.menuVisible && !s.game.epreuveStarted && s.game.current, 'display');
+  assert.equal(d.game.current.question.text, null);
+  ctl.emit('start-epreuve');
+  const after = await until(phone, (s) => s.game.epreuveStarted, 'demarree');
+  assert.equal(after.game.current.question.text, 'QUESTION SECRETE');
+});

@@ -1859,6 +1859,8 @@ function currentForClient(includeSecret, forDisplay) {
     question = announcing
       ? { id: pub.id, order_index: pub.order_index, teaser: pub.teaser, text: null, images: [], audio_path: null, video_path: null, qcm_options: null, media_url: null, media_start: null }
       : pub;
+    // Epreuve choisie mais pas encore lancee par l'animateur : ni les telephones ni le display ne recoivent la question.
+    if (!game.epreuveStarted) question = { id: pub.id, order_index: pub.order_index, teaser: null, text: null, images: [], audio_path: null, video_path: null, qcm_options: null, media_url: null, media_start: null };
     rest.hostNote = null;
     rest.epreuveDescription = null; // descriptif de l'epreuve : animateur seulement
   }
