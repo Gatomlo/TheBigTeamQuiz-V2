@@ -1966,3 +1966,4 @@ body.fxShake{ animation:fxShakeAnim .5s linear 3; }
 .fxConsoleItem{ display:flex; gap:6px; align-items:center; font-size:.9em; cursor:pointer; }
 .fxLibSide{ display:flex; flex-direction:column; } .fxLibList .fxGroup{ font-size:.7em; text-transform:uppercase; letter-spacing:.08em; opacity:.6; cursor:default; padding-top:8px; pointer-events:none; }
 .fxSoundStatus{ font-size:.85em; margin:-2px 0 8px; display:flex; flex-direction:column; gap:4px; } .fxSoundStatus audio{ width:100%; height:34px; }
+.fxMediaStatus{ font-size:.85em; margin:4px 0 8px; } .fxMediaPreview img,.fxMediaPreview video{ max-width:100%; max-height:150px; border-radius:8px; margin-top:4px; display:block; }

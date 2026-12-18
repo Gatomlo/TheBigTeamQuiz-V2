@@ -3809,6 +3809,12 @@ function fxRefreshFiles(){
   var $pl = $('#fxSoundPlayer');
   if(fxForm.sound){ $('#fxSoundState').text('🔊 Son associé à cet effet :'); $pl.attr('src', fxAbsUrl(fxForm.sound)).prop('hidden', false); }
   else { $('#fxSoundState').text('🔇 Aucun son (animation et jingle intégré uniquement)'); try { $pl[0].pause(); } catch(e){} $pl.removeAttr('src').prop('hidden', true); }
+  var $mp = $('#fxMediaPreview').empty();
+  if(fxForm.media){
+    var isVid = /\.(mp4|webm|mov|m4v)(\?|$)/i.test(fxForm.media);
+    $('#fxMediaState').text('🖼 Média associé à cet effet :');
+    $mp.append(isVid ? $('<video muted loop autoplay playsinline></video>').attr('src', fxAbsUrl(fxForm.media)) : $('<img alt="Média choisi">').attr('src', fxAbsUrl(fxForm.media)));
+  } else $('#fxMediaState').text('Aucune image, GIF ou vidéo');
   $('#fxMediaClear').prop('hidden', !fxForm.media); $('#fxSoundClear').prop('hidden', !fxForm.sound);
 }
 function fxEditable(key){
