@@ -2065,3 +2065,21 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 #atelierModal .atChoiceBox .atRowEnd{ justify-content:flex-end; }
 #atelierModal .atDescEdit{ width:100%; border:1px dashed transparent; background:transparent; color:var(--muted); font:inherit; font-size:13px; padding:3px 6px; margin-top:4px; resize:none; border-radius:6px; overflow:hidden; }
 #atelierModal .atDescEdit:hover, #atelierModal .atDescEdit:focus{ border-color:var(--line); background:var(--surface-2); color:var(--fg); outline:0; }
+
+/* ---- Atelier : scenarios (cartes, frise, controle avant soiree) ---- */
+#atelierModal .atScCards{ list-style:none; margin:0; padding:0; }
+#atelierModal .atScCard{ padding:12px 14px; border-top:1px solid var(--line); cursor:pointer; }
+#atelierModal .atScCard:hover{ background:var(--surface-2); }
+#atelierModal .atScCard[aria-current="true"]{ background:rgba(255,147,79,.16); box-shadow:inset 3px 0 0 var(--pb); }
+#atelierModal .atScCard .atChips{ margin-top:6px; }
+#atelierModal .atTag.atOk{ color:var(--sage,#4B967D); border-color:currentColor; }
+#atelierModal .atTimeline{ display:flex; height:34px; border-radius:9px; overflow:hidden; margin:4px 14px 2px; border:1px solid var(--line); }
+#atelierModal .atTimeline > div{ display:grid; place-items:center; font-size:11px; font-weight:700; color:#2A1D15; border-right:2px solid var(--surface); overflow:hidden; white-space:nowrap; padding:0 4px; }
+#atelierModal .atTimelineLegend{ margin:0 14px 8px; font-size:11px; color:var(--muted); }
+#atelierModal .atAddRow{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 14px; border-top:1px solid var(--line); }
+#atelierModal .atReady{ text-align:center; padding:14px 14px 4px; }
+#atelierModal .atRingBig{ --p:0; width:88px; height:88px; border-radius:50%; margin:0 auto 6px; display:grid; place-items:center; background:conic-gradient(#E0701F calc(var(--p) * 1%), rgba(128,128,128,.25) 0); position:relative; isolation:isolate; font-family:var(--f-display); font-size:30px; }
+#atelierModal .atRingBig.ok{ background:conic-gradient(#4B967D 100%, #4B967D 0); }
+#atelierModal .atRingBig::before{ content:""; position:absolute; inset:8px; border-radius:50%; background:var(--surface); z-index:-1; }
+#atelierModal .atCheckList .atFix{ margin-left:auto; color:var(--pb); white-space:nowrap; font-size:12px; font-weight:700; }
+#atelierModal .atCheckList li{ gap:8px; }

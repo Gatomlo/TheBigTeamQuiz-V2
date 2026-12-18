@@ -819,8 +819,13 @@
 
             <!-- ===== Scenarios ===== -->
             <section id="atelierSc" class="atCols atSc" hidden>
-              <aside class="atPanel">
-                <header><h2>Épreuves</h2><span class="atHelp">cliquer pour ajouter</span></header>
+              <aside class="atPanel" id="atScCardsBox">
+                <header><h2>Scénarios</h2><button type="button" class="atBtn atPri atSm" id="atScNewCard">+ Nouveau</button></header>
+                <div class="atPad"><input type="text" class="form-control form-control-sm" id="atScCardSearch" placeholder="Rechercher un scénario…" aria-label="Rechercher un scénario"></div>
+                <ul id="atScCards" class="atScCards"></ul>
+              </aside>
+              <aside class="atPanel" id="atScLibBox" hidden>
+                <header><h2>Ajouter</h2><button type="button" class="atBtn atSm" id="atScBack">← Scénarios</button></header>
                 <div class="atPad"><input type="text" class="form-control form-control-sm" id="atScSearch" placeholder="Rechercher…" aria-label="Rechercher une épreuve"></div>
                 <div class="atPad atFilters" id="atScFilters">
                   <select id="atScFPresence" class="form-select form-select-sm" aria-label="Présence dans le scénario">
@@ -840,11 +845,11 @@
               <div class="atPanel" id="atScMain">
                 <header>
                   <div class="atGrow">
-                    <label class="atMini" for="atScSelect">Scénario</label>
-                    <select id="atScSelect" class="form-select form-select-sm" aria-label="Choisir un scénario"></select>
+                    <h2 id="atScTitle"></h2>
+                    <select id="atScSelect" class="form-select form-select-sm" aria-label="Choisir un scénario" hidden></select>
                   </div>
                   <div class="atRow">
-                    <button id="newScenarioButton" type="button" class="atBtn atSm">+ Nouveau</button>
+                    <button id="newScenarioButton" type="button" class="atBtn atSm" hidden>+ Nouveau</button>
                     <button id="atScDuplicate" type="button" class="atBtn atSm">Dupliquer</button>
                     <div class="atMenu"><button type="button" class="atBtn atSm" data-menu aria-haspopup="true" aria-expanded="false" aria-label="Autres actions" title="Autres actions">⋯</button>
                       <div class="atMenuList atRight" hidden role="menu">
@@ -862,14 +867,18 @@
                   <textarea class="form-control form-control-sm" id="scenarioDescriptionInput" rows="2" maxlength="500" placeholder="Ex. : Soirée familiale de 1 h 15, 5 manches, du plus facile au plus piégeux."></textarea>
                 </div>
                 <h3 class="atSecTitle">Déroulé</h3>
+                <div id="atScTimeline" class="atTimeline" aria-hidden="true"></div>
+                <div id="atScTimelineLegend" class="atTimelineLegend"></div>
                 <ol id="atScOrder" class="atOrder"></ol>
+                <div class="atAddRow"><button type="button" class="atBtn atPri" id="atScAddEp">+ Ajouter une épreuve</button><span class="atHelp">Glissez les étapes pour les réordonner.</span></div>
                 <div class="atEmptyBox" id="atScEmpty" hidden>Aucune épreuve pour l'instant. Cliquez sur une épreuve de la colonne de gauche pour l'ajouter.</div>
                 </div>
                 <div class="atEmptyBox" id="atScEmptyAll" hidden>Aucun scénario. Créez-en un avec « + Nouveau ».</div>
               </div>
 
               <aside class="atPanel atSide" id="atScSide" hidden>
-                <header><h2>Bilan</h2></header>
+                <header><h2>Avant la soirée</h2></header>
+                <div class="atReady" id="atScReady"></div>
                 <div class="atSum">
                   <div><b id="atSumDur">0</b><span>minutes</span></div>
                   <div><b id="atSumQ">0</b><span>questions</span></div>

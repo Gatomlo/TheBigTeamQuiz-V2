@@ -2515,7 +2515,7 @@ function renderEpreuvesList(){
     var miss = missingAnswers(e);
     return '<li tabindex="0" data-id="' + e.id + '"' + (e.id === currentEpreuveId ? ' aria-current="true"' : '') + '>' +
       '<span class="atDot c-' + normCategory(e.category) + '"></span>' +
-      '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + (modeIsActive(e.mode_settings) ? ' · 🎮 ' + escapeHtml(modeSummary(e.mode_settings)) : '') + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
+      '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + CATEGORY_LABELS[normCategory(e.category)] + ' · ' + RESPONSE_LABELS[e.response_type] + (modeIsActive(e.mode_settings) ? ' · 🎮 ' + escapeHtml(modeSummary(e.mode_settings)) : '') + (scenariosUsing(e.id).length ? ' · dans ' + plural(scenariosUsing(e.id).length, 'scénario') : '') + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
       '<span class="atCnt">' + completionRing(e, miss) + '<span>' + e.questions.length + ' q.</span></span></li>';
   }).join(''));
 }
@@ -2628,7 +2628,8 @@ $('#newEpreuveButton').on('click', function(){
 
 $('#deleteEpreuveButton').on('click', function(){
   var e = curEpreuve(); if(!e) return;
-  confirmAction('Supprimer l\'épreuve « ' + e.name + ' » et toutes ses questions ?', function(){
+  var used = scenariosUsing(e.id);
+  confirmAction('Supprimer l\'épreuve « ' + e.name + ' » et toutes ses questions ?' + (used.length ? ' Elle est utilisée dans ' + plural(used.length, 'scénario') + ' (' + used.map(function(x){ return x.name; }).join(', ') + ') : elle en sera retirée.' : ''), function(){
     atRun(function(){ return atApi('DELETE', '/api/epreuves/' + e.id); }).then(function(){
       return Promise.all([loadEpreuves(), loadScenariosForAtelier()]);
     }).then(function(){
@@ -3221,7 +3222,8 @@ function selectScenario(id){
   $('#atScBody, #atScSide').prop('hidden', !scenario);
   $('#atScEmptyAll').prop('hidden', !!scenario);
   renderScenarioSelect();
-  if(!scenario){ renderScenarioLibrary(); return; }
+  atScLeft('cards');
+  if(!scenario){ renderScenarioCards(); renderScenarioLibrary(); return; }
   $('#scenarioNameInput').val(scenario.name);
   $('#scenarioDescriptionInput').val(scenario.description || '');
   $('#scenarioShowMenuOnDisplayInput').prop('checked', scenario.show_menu_on_display !== 0);
@@ -3243,6 +3245,8 @@ $('#atScSelect').on('change', function(){
 });
 
 function renderScenarioView(){
+  renderScenarioCards();
+  $('#atScTitle').text((curScenario() || {}).name || '');
   renderScenarioLibrary();
   renderScenarioSteps();
   renderScenarioSummary();
@@ -3282,7 +3286,7 @@ function renderScenarioLibrary(){
     var used = currentScenarioId && chosenIds.indexOf(e.id) !== -1;
     return '<li tabindex="0" data-id="' + e.id + '"><span class="atDot c-' + normCategory(e.category) + '"></span>' +
       '<div><div class="atName">' + escapeHtml(e.name) + '</div><div class="atMeta">' + RESPONSE_LABELS[e.response_type] + ' · ' + plural(e.questions.length, 'question') + ' · ~' + Math.max(1, Math.round(estimateMinutes(e))) + ' min' +
-      '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
+      (scenariosUsing(e.id).length ? ' · utilisée dans ' + plural(scenariosUsing(e.id).length, 'scénario') : '') + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') + '</div>' +
       '<span class="atBtn atSm">' + (used ? '+ encore' : '+ Ajouter') + '</span></li>';
   }).join('') : '<li class="atNone">Aucune épreuve ne correspond.</li>');
 }
@@ -3393,28 +3397,98 @@ $('#atScOrder')
     onScenarioChanged();
   });
 
-function renderScenarioSummary(){
-  var steps = chosenEpreuvesForScenario.map(function(s){ return { step: s, e: epreuveById(s.epreuve_id) }; }).filter(function(x){ return x.e; });
-  var minutes = steps.reduce(function(sum, x){ return sum + estimateMinutes(x.e); }, 0);
-  var questions = steps.reduce(function(sum, x){ return sum + x.e.questions.length; }, 0);
-  var points = steps.reduce(function(sum, x){ return sum + x.e.questions.length * stepPoints(x.step, x.e); }, 0);
-  $('#atSumDur').text(Math.round(minutes));
-  $('#atSumQ').text(questions);
-  $('#atSumPts').text(points);
-  var missing = steps.reduce(function(sum, x){ return sum + missingAnswers(x.e); }, 0);
-  var ids = chosenEpreuvesForScenario.map(function(s){ return s.epreuve_id; });
-  var checks = [];
-  if(!steps.length) checks.push(['w', '!', 'Le scénario est vide']);
-  checks.push(missing ? ['w', '!', plural(missing, 'question sans réponse', 'questions sans réponse') + ' pour l\'animateur'] : ['g', '✓', 'Toutes les réponses sont renseignées']);
-  var announceMissing = steps.reduce(function(sum, x){ return sum + (modeNeedsAnnounce(effectiveModeSettings(x.step, x.e)) ? missingTeasers(x.e) : 0); }, 0);
-  if(announceMissing) checks.push(['w', '!', plural(announceMissing, 'question sans annonce', 'questions sans annonce') + ' (obligatoire avec joker / pari)']);
-  checks.push(new Set(ids).size !== ids.length ? ['w', '!', 'Une épreuve apparaît plusieurs fois'] : ['g', '✓', 'Pas de doublon']);
-  checks.push(steps.some(function(x){ return x.e.questions.length === 0; }) ? ['w', '!', 'Une épreuve n\'a aucune question']
-    : (steps.some(function(x){ return x.e.questions.length < 3; }) ? ['w', '!', 'Une épreuve a moins de 3 questions'] : ['g', '✓', 'Chaque épreuve a au moins 3 questions']));
-  $('#atScCheck').html(checks.map(function(c){
-    return '<li><span class="atCk ' + c[0] + '">' + c[1] + '</span><span>' + c[2] + '</span></li>';
-  }).join(''));
+// Nombre de scenarios qui utilisent une epreuve.
+function scenariosUsing(epreuveId){
+  return currentScenarios.filter(function(sc){ return (sc.epreuves || []).some(function(se){ return se.epreuve_id === epreuveId; }); });
 }
+// Controle « avant la soiree » d'une liste d'etapes : bilan + points a corriger (avec action de correction).
+function scenarioReadiness(steps0, fx){
+  var steps = steps0.map(function(s){ return { step: s, e: epreuveById(s.epreuve_id) }; }).filter(function(x){ return x.e; });
+  var r = { steps: steps, issues: [], oks: [] };
+  r.minutes = steps.reduce(function(sum, x){ return sum + estimateMinutes(x.e); }, 0);
+  r.questions = steps.reduce(function(sum, x){ return sum + x.e.questions.length; }, 0);
+  r.points = steps.reduce(function(sum, x){ return sum + x.e.questions.length * stepPoints(x.step, x.e); }, 0);
+  var bad = function(text, fix){ r.issues.push({ text: text, fix: fix || null }); };
+  if(!steps.length){ bad('Le scénario est vide'); return r; }
+  var missEps = steps.filter(function(x){ return missingAnswers(x.e) > 0; });
+  var missing = missEps.reduce(function(sum, x){ return sum + missingAnswers(x.e); }, 0);
+  if(missing) bad(plural(missing, 'réponse manquante', 'réponses manquantes') + ' : ' + missEps.map(function(x){ return x.e.name + ' (' + missingAnswers(x.e) + ')'; }).join(', '), { type: 'answers', epreuve: missEps[0].e.id });
+  else r.oks.push('Toutes les réponses sont renseignées');
+  var annEps = steps.filter(function(x){ return modeNeedsAnnounce(effectiveModeSettings(x.step, x.e)) && missingTeasers(x.e) > 0; });
+  if(annEps.length) bad('Annonces manquantes (obligatoires avec joker / pari) : ' + annEps.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: annEps[0].e.id });
+  else r.oks.push('Annonces présentes pour les modes joker / pari');
+  var ids = steps.map(function(x){ return x.e.id; });
+  if(new Set(ids).size !== ids.length) bad('Une épreuve apparaît plusieurs fois'); else r.oks.push('Pas de doublon');
+  var empty = steps.filter(function(x){ return x.e.questions.length === 0; });
+  var short = steps.filter(function(x){ return x.e.questions.length > 0 && x.e.questions.length < 3; });
+  if(empty.length) bad('Épreuve sans question : ' + empty.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: empty[0].e.id });
+  else if(short.length) bad('Moins de 3 questions : ' + short.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: short[0].e.id });
+  else r.oks.push('Chaque épreuve a au moins 3 questions');
+  if(fx && fx.enabled && !(fx.rules || []).length) bad('Effets d\'écran activés mais aucune règle définie', { type: 'fx' });
+  else if(fx && fx.enabled) r.oks.push('Effets d\'écran configurés');
+  return r;
+}
+var TL_COLORS = ['#FF934F', '#4B967D', '#E0701F', '#c9a96e', '#7fb5a0'];
+function renderScenarioSummary(){
+  var fx = readScenarioFxForm();
+  var r = scenarioReadiness(chosenEpreuvesForScenario, fx);
+  $('#atSumDur').text(Math.round(r.minutes));
+  $('#atSumQ').text(r.questions);
+  $('#atSumPts').text(r.points);
+  var total = r.issues.length + r.oks.length, pct = total ? Math.round(r.oks.length * 100 / total) : 0;
+  $('#atScReady').html('<div class="atRingBig' + (r.issues.length ? '' : ' ok') + '" style="--p:' + pct + '"><span>' + r.oks.length + '/' + total + '</span></div>' +
+    '<b>' + (r.issues.length ? (r.oks.length ? 'Presque prêt' : 'À préparer') : '✓ Prêt pour la soirée') + '</b>' +
+    (r.issues.length ? '<div class="atHelp">' + plural(r.issues.length, 'point à corriger', 'points à corriger') + '</div>' : ''));
+  $('#atScCheck').html(r.issues.map(function(c){
+    var fix = c.fix ? '<a href="#" class="atFix" data-fix="' + c.fix.type + '" data-ep="' + (c.fix.epreuve || '') + '">' + (c.fix.type === 'fx' ? 'Corriger →' : 'Compléter →') + '</a>' : '';
+    return '<li><span class="atCk w">!</span><span>' + escapeHtml(c.text) + '</span>' + fix + '</li>';
+  }).concat(r.oks.map(function(t){ return '<li><span class="atCk g">✓</span><span>' + escapeHtml(t) + '</span></li>'; })).join(''));
+  // Frise proportionnelle des durees
+  var $tl = $('#atScTimeline').empty(), legend = [];
+  r.steps.forEach(function(x, i){
+    var m = Math.max(0.5, estimateMinutes(x.e));
+    $tl.append($('<div></div>').css({ flex: m + ' 1 0', background: TL_COLORS[i % TL_COLORS.length] }).attr('title', x.e.name + ' · ~' + Math.round(m) + ' min').text(m / r.minutes > 0.07 ? x.e.name : ''));
+  });
+  $('#atScTimelineLegend').text(r.steps.length ? 'Durée estimée : ' + fmtHM(r.minutes) + ' (temps de réponse + 25 s de lecture par question)' : '');
+}
+function fmtHM(min){ min = Math.round(min); return min >= 60 ? Math.floor(min / 60) + ' h ' + ('0' + (min % 60)).slice(-2) : min + ' min'; }
+$('#atScCheck').on('click', '.atFix', function(ev){
+  ev.preventDefault();
+  var type = $(this).attr('data-fix'), id = parseInt($(this).attr('data-ep'), 10);
+  if(type === 'fx'){ $('#atScFxBox').prop('open', true)[0].scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  atFlush().then(function(){
+    atShowTab('ep');
+    if(type === 'answers'){ atQFilter = 'missing'; $('#atQFilter .atChip').attr('aria-pressed', 'false').filter('[data-f=missing]').attr('aria-pressed', 'true'); }
+    selectEpreuve(id);
+  });
+});
+
+// Cartes de la colonne « Scenarios »
+function renderScenarioCards(){
+  var q = ($('#atScCardSearch').val() || '').trim().toLowerCase();
+  var list = currentScenarios.filter(function(sc){ return !q || (sc.name + ' ' + (sc.description || '')).toLowerCase().indexOf(q) !== -1; });
+  $('#atScCards').html(list.length ? list.map(function(sc){
+    var live = sc.id === currentScenarioId;
+    var r = scenarioReadiness(live ? chosenEpreuvesForScenario : (sc.epreuves || []), live ? readScenarioFxForm() : sc.fx_rules);
+    var n = r.issues.length;
+    return '<li class="atScCard" tabindex="0" data-id="' + sc.id + '"' + (live ? ' aria-current="true"' : '') + '><b>' + escapeHtml(sc.name) + '</b>' +
+      (sc.description ? '<div class="atDesc">' + escapeHtml(sc.description) + '</div>' : '') +
+      '<div class="atChips"><span class="atTag">' + plural(r.steps.length, 'épreuve') + '</span><span class="atTag">≈ ' + fmtHM(r.minutes) + '</span>' +
+      (n ? '<span class="atTag atWarn">' + plural(n, 'point à corriger', 'points à corriger') + '</span>' : '<span class="atTag atOk">✓ Prêt</span>') + '</div></li>';
+  }).join('') : '<li class="atNone">Aucun scénario.</li>');
+}
+$('#atScCardSearch').on('input', renderScenarioCards);
+$('#atScCards').on('click keydown', '.atScCard', function(ev){
+  if(ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
+  ev.preventDefault();
+  var id = parseInt($(this).attr('data-id'), 10);
+  if(id === currentScenarioId) return;
+  atFlush().then(function(){ selectScenario(id); });
+});
+$('#atScNewCard').on('click', function(){ $('#newScenarioButton').trigger('click'); });
+function atScLeft(mode){ $('#atScCardsBox').prop('hidden', mode === 'lib'); $('#atScLibBox').prop('hidden', mode !== 'lib'); }
+$('#atScAddEp').on('click', function(){ atScLeft('lib'); $('#atScSearch').trigger('focus'); });
+$('#atScBack').on('click', function(){ atScLeft('cards'); });
 
 // ---- Enregistrement automatique du scenario ----
 function scenarioPayload(){
@@ -3446,7 +3520,7 @@ $('#scenarioDescriptionInput').on('input', onScenarioChanged);
 $('#scenarioNameInput').on('input', function(){
   var scenario = curScenario(); if(!scenario) return;
   scenario.name = $(this).val().trim() || 'Sans nom';
-  $('#atScSelect option:selected').text(scenario.name);
+  $('#atScSelect option:selected').text(scenario.name); $('#atScTitle').text(scenario.name);
   onScenarioChanged();
 });
 $('#atScSide').on('input change', 'input, select', onScenarioChanged);
