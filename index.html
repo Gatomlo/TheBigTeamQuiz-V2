@@ -372,20 +372,31 @@
       </div>
     </div>
 	<!-- Modal reglages du vote de l'epreuve suivante -->
-	<div class="modal fade" id="fxLibraryModal" tabindex="-1" role="dialog" aria-hidden="true">
-		<div class="modal-dialog modal-lg" role="document">
-			<div class="modal-content">
-				<div class="modal-body">
-					<h5 class="modal-title">Mes effets</h5>
-					<p class="text-muted small mb-2">Créez vos effets : un GIF, une image ou une vidéo, un son, une animation et/ou un jingle, avec une légende. Ils apparaissent dans la boîte à effets et dans les règles automatiques des scénarios.</p>
-					<details class="fxConsoleBox" id="fxConsoleBox">
-						<summary>🎛 Effets affichés dans la console <small id="fxConsoleCount"></small></summary>
-						<div id="fxConsoleList" class="fxConsoleList"></div>
-						<div class="fxGifHelp">Les touches 1 à 9 suivent l'ordre de la console. Un effet masqué reste utilisable par les règles automatiques des scénarios.</div>
-					</details>
-					<div class="fxLibLayout">
-						<div class="fxLibSide"><ul id="fxLibList" class="fxLibList"></ul><button type="button" class="btn btn-link btn-sm" id="fxRestoreRemoved" hidden>↺ Restaurer les effets supprimés</button></div>
-						<div id="fxLibForm" class="fxLibForm">
+	<div class="modal fade" id="fxLibraryModal" tabindex="-1" role="dialog" aria-labelledby="fxManagerTitle" aria-hidden="true">
+		<div class="modal-dialog modal-fullscreen" role="document">
+			<div class="modal-content fxManager">
+				<div class="fxTop">
+					<span class="fxBrand" id="fxManagerTitle">Effets</span>
+					<span class="fxTopHelp">GIF, images, vidéos, sons, animations, jingles — ils alimentent la console de l'animateur et les règles automatiques des scénarios.</span>
+					<button type="button" class="btn btn-primary btn-sm" id="fxNewBtn">＋ Nouvel effet</button>
+					<button type="button" class="btn btn-outline-light btn-sm" data-bs-dismiss="modal">Fermer</button>
+				</div>
+				<div class="fxLibLayout">
+					<div class="fxLibSide">
+						<input type="search" id="fxSearch" class="form-control form-control-sm" placeholder="Rechercher un effet…" autocomplete="off">
+						<div class="fxFilters" id="fxFilters">
+							<button type="button" class="fxChip active" data-filter="all">Tous</button>
+							<button type="button" class="fxChip" data-filter="console">Dans la console</button>
+							<button type="button" class="fxChip" data-filter="off">Hors console</button>
+							<button type="button" class="fxChip" data-filter="builtin">Intégrés</button>
+							<button type="button" class="fxChip" data-filter="custom">Les miens</button>
+						</div>
+						<div class="fxBulk"><span id="fxConsoleCount"></span><span><a href="#" data-bulk="show">Tout afficher</a> · <a href="#" data-bulk="hide">Tout masquer</a></span></div>
+						<ul id="fxLibList" class="fxLibList"></ul>
+						<button type="button" class="btn btn-link btn-sm" id="fxRestoreRemoved" hidden>↺ Restaurer les effets supprimés</button>
+						<div class="fxGifHelp">☑ = affiché dans la console (touches 1 à 9 = les 9 premiers ; glissez-déposez pour réordonner dans « Dans la console »). Un effet masqué reste utilisable par les règles automatiques.</div>
+					</div>
+					<div id="fxLibForm" class="fxLibForm">
 							<label class="fxLbl">Nom<input type="text" id="fxName" class="form-control form-control-sm" maxlength="60"></label>
 							<label class="fxLbl">Image, GIF ou vidéo<span class="fxFile"><button type="button" class="btn btn-outline-secondary btn-sm" id="fxMediaPick">Choisir…</button><span id="fxMediaName" class="fxFileName"></span><button type="button" class="btn btn-link btn-sm" id="fxMediaClear" hidden>retirer</button></span>
 								<input type="text" id="fxMediaUrl" class="form-control form-control-sm" placeholder="ou lien https://… (GIF, image, vidéo)"></label>
@@ -433,8 +444,6 @@
 							</div>
 						</div>
 					</div>
-					<div class="text-end mt-2"><button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Fermer</button></div>
-				</div>
 			</div>
 		</div>
 	</div>

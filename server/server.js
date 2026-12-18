@@ -614,10 +614,13 @@ app.post('/api/sound-import', async (req, res) => {
     if (!/publicdomain\/zero|\/zero\//i.test(String(info.license || ''))) return res.status(403).json({ error: 'Ce son n\'est pas sous licence CC0.' });
     const pv = (info.previews || {})['preview-hq-mp3'] || (info.previews || {})['preview-lq-mp3'];
     if (!freesoundHostOk(pv)) return res.status(502).json({ error: 'Aperçu indisponible.' });
-    const a = await fetch(pv, { signal: AbortSignal.timeout(15000) });
-    if (!a.ok) return res.status(502).json({ error: 'Téléchargement impossible.' });
+    const a = await fetch(pv, { signal: AbortSignal.timeout(15000), headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BigTeamQuiz)', Accept: 'audio/mpeg,audio/*;q=0.9,*/*;q=0.5' } });
+    if (!a.ok) return res.status(502).json({ error: 'Téléchargement impossible (HTTP ' + a.status + ').', preview: pv });
     const buf = Buffer.from(await a.arrayBuffer());
-    if (!buf.length || buf.length > 8 * 1024 * 1024) return res.status(502).json({ error: 'Fichier audio invalide.' });
+    if (!buf.length || buf.length > 8 * 1024 * 1024) return res.status(502).json({ error: 'Fichier audio invalide.', preview: pv });
+    // Un vrai MP3 commence par une etiquette ID3 ou par une synchro de trame MPEG (0xFFEx) : sinon on a recu une page d'erreur.
+    const isMp3 = buf.slice(0, 3).toString('latin1') === 'ID3' || (buf[0] === 0xFF && (buf[1] & 0xE0) === 0xE0);
+    if (!isMp3) return res.status(502).json({ error: 'Freesound n\'a pas renvoyé un fichier audio valide.', preview: pv });
     const name = crypto.randomUUID() + '.mp3';
     fs.writeFileSync(path.join(uploadsDir, name), buf);
     res.json({ url: '/uploads/' + name, name: String(info.name || '').slice(0, 60) });
@@ -765,17 +768,23 @@ app.post('/api/fx-restore', (req, res) => { setFxRemoved(new Set()); res.json({ 
 function fxConsoleHidden() {
   try { const row = getSettingStmt.get('fx_console_hidden'); const a = row && row.value ? JSON.parse(row.value) : []; return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 200) : []; } catch (e) { return []; }
 }
+function fxConsoleOrder() {
+  try { const row = getSettingStmt.get('fx_console_order'); const a = row && row.value ? JSON.parse(row.value) : []; return Array.isArray(a) ? a.filter((x) => typeof x === 'string').slice(0, 500) : []; } catch (e) { return []; }
+}
 app.put('/api/fx-console', (req, res) => {
-  const list = (req.body && req.body.hidden);
-  if (!Array.isArray(list)) return res.status(400).json({ error: 'hidden doit etre une liste' });
-  const hidden = [...new Set(list.filter((x) => typeof x === 'string' && x.length <= 60))].slice(0, 200);
-  setSettingStmt.run('fx_console_hidden', JSON.stringify(hidden));
-  res.json({ hidden });
+  const b = req.body || {};
+  const clean = (list, max) => [...new Set(list.filter((x) => typeof x === 'string' && x.length <= 60))].slice(0, max);
+  if (b.hidden !== undefined && !Array.isArray(b.hidden)) return res.status(400).json({ error: 'hidden doit etre une liste' });
+  if (b.order !== undefined && !Array.isArray(b.order)) return res.status(400).json({ error: 'order doit etre une liste' });
+  if (b.hidden === undefined && b.order === undefined) return res.status(400).json({ error: 'hidden ou order attendu' });
+  if (b.hidden !== undefined) setSettingStmt.run('fx_console_hidden', JSON.stringify(clean(b.hidden, 500)));
+  if (b.order !== undefined) setSettingStmt.run('fx_console_order', JSON.stringify(clean(b.order, 500)));
+  res.json({ hidden: fxConsoleHidden(), order: fxConsoleOrder() });
 });
 app.get('/api/fx', (req, res) => {
   res.json({
     events: fxMod.EVENTS, builtin: fxMod.BUILTIN, animations: fxMod.ANIMATIONS, jingles: fxMod.JINGLES, suggested: fxMod.SUGGESTED_RULES,
-    hidden: fxConsoleHidden(), removed: [...fxRemoved()],
+    hidden: fxConsoleHidden(), order: fxConsoleOrder(), removed: [...fxRemoved()],
     library: db.prepare('SELECT * FROM fx_library ORDER BY name').all().map((row) => Object.assign({ key: row.key }, fxRowToCustom(row) || { name: row.name }))
   });
 });

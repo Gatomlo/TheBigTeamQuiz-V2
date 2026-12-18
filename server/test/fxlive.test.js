@@ -238,6 +238,12 @@ test('console d\'effets : effets masques memorises cote serveur', async () => {
   assert.deepEqual(r.hidden, ['flash', 'rain']);
   assert.deepEqual((await api('GET', '/api/fx')).hidden, ['flash', 'rain']);
   assert.equal((await api('PUT', '/api/fx-console', { hidden: 'x' }))._status, 400);
+  assert.equal((await api('PUT', '/api/fx-console', {}))._status, 400);
+  const o = await api('PUT', '/api/fx-console', { order: ['rain', 'confetti', 'rain'] });
+  assert.deepEqual(o.order, ['rain', 'confetti']);
+  assert.deepEqual(o.hidden, ['flash', 'rain'], 'l\'ordre seul ne touche pas aux masques');
+  assert.deepEqual((await api('GET', '/api/fx')).order, ['rain', 'confetti']);
+  await api('PUT', '/api/fx-console', { order: [] });
   await api('PUT', '/api/fx-console', { hidden: [] });
 });
 

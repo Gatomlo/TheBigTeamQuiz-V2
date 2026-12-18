@@ -3716,7 +3716,7 @@ function displayFx(state){
 // Effets d'ecran : boite a effets de l'animateur, bibliotheque personnelle, regles automatiques par scenario
 // (Atelier) et moteur d'animations / jingles du projecteur. Serveur : server/fx.js.
 // =====================================================================================================
-var fxCatalog = { builtin: [], library: [], events: [], suggested: [], animations: [], jingles: [], hidden: [], removed: [] };
+var fxCatalog = { builtin: [], library: [], events: [], suggested: [], animations: [], jingles: [], hidden: [], order: [], removed: [] };
 var fxStateRef = null;
 var FX_ANIM_LABELS = { confetti: 'Confettis', fireworks: 'Feu d\'artifice', stars: 'Étoiles', flash: 'Flash', shake: 'Tremblement', rain: 'Pluie' };
 var FX_JINGLE_LABELS = { win: 'Victoire', fanfare: 'Fanfare', lose: 'Raté', drumroll: 'Roulement de tambour', reveal: 'Révélation' };
@@ -3750,25 +3750,85 @@ function fxOptionsHtml(selected){
 // ---- Boite a effets (gestionnaire) ----
 function renderFxButtons(){
   if(APP_MODE !== 'control') return;
-  var shown = fxAllEffects().filter(function(e){ return (fxCatalog.hidden || []).indexOf(e.id) < 0; });
+  var shown = fxConsoleEffects();
   var html = shown.map(function(e, i){
     return '<button type="button" class="fxBtn" data-fx="' + e.id + '" title="' + escapeHtml(e.label) + (i < 9 ? ' (touche ' + (i + 1) + ')' : '') + '">' +
       (i < 9 ? '<kbd>' + (i + 1) + '</kbd>' : '') + '<span>' + escapeHtml(e.label) + '</span></button>';
   }).join('');
   $('#fxButtons').html(html);
 }
-function renderFxConsoleList(){
-  var hid = fxCatalog.hidden || [], all = fxAllEffects();
-  $('#fxConsoleList').html(all.map(function(e){
-    return '<label class="fxConsoleItem"><input type="checkbox" class="form-check-input" data-fxid="' + escapeHtml(e.id) + '"' + (hid.indexOf(e.id) < 0 ? ' checked' : '') + '> ' + escapeHtml(e.label) + '</label>';
-  }).join(''));
-  $('#fxConsoleCount').text('(' + (all.length - hid.filter(function(h){ return all.some(function(e){ return e.id === h; }); }).length) + '/' + all.length + ')');
+// ---- Gestionnaire d'effets plein ecran : recherche, filtres, case « console » par effet, reordonnancement ----
+var fxFilter = 'all', fxQuery = '';
+function fxConsoleEffects(){
+  var hid = fxCatalog.hidden || [], order = fxCatalog.order || [];
+  var list = fxAllEffects().filter(function(e){ return hid.indexOf(e.id) < 0; });
+  return list.map(function(e, i){ var o = order.indexOf(e.id); return { e: e, k: o < 0 ? 100000 + i : o }; })
+    .sort(function(x, y){ return x.k - y.k; }).map(function(x){ return x.e; });
 }
-$(document).on('change', '#fxConsoleList input', function(){
-  var hidden = $('#fxConsoleList input:not(:checked)').map(function(){ return $(this).attr('data-fxid'); }).get();
-  fxCatalog.hidden = hidden; renderFxButtons(); renderFxConsoleList();
-  fetch(BUZZ_SERVER_URL + '/api/fx-console', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hidden: hidden }) })
+function fxSaveConsole(){
+  return fetch(BUZZ_SERVER_URL + '/api/fx-console', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hidden: fxCatalog.hidden || [], order: fxCatalog.order || [] }) })
     .catch(function(){ showToast('Enregistrement impossible.', 'error'); });
+}
+function fxNorm(t){ return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function fxVisibleList(){
+  var hid = fxCatalog.hidden || [], q = fxNorm(fxQuery);
+  var base = fxFilter === 'console' ? fxConsoleEffects() : fxAllEffects();
+  return base.filter(function(e){
+    var inC = hid.indexOf(e.id) < 0;
+    if(fxFilter === 'off' && inC) return false;
+    if(fxFilter === 'builtin' && !e.builtin) return false;
+    if(fxFilter === 'custom' && !e.custom) return false;
+    return !q || fxNorm(e.label).indexOf(q) >= 0;
+  });
+}
+function renderFxLibList(){
+  var hid = fxCatalog.hidden || [], list = fxVisibleList(), all = fxAllEffects();
+  var inConsole = all.filter(function(e){ return hid.indexOf(e.id) < 0; }).length;
+  var canDrag = fxFilter === 'console' && !fxQuery;
+  var keyOf = {}; fxConsoleEffects().forEach(function(e, i){ keyOf[e.id] = i + 1; });
+  $('#fxLibList').html(list.map(function(e){
+    var d = fxEditable(e.id) || {}, on = hid.indexOf(e.id) < 0;
+    var badges = (d.media ? '🖼' : '') + (d.sound ? '🔊' : '') + (e.overridden ? '✎' : '');
+    return '<li data-key="' + escapeHtml(e.id) + '"' + (canDrag ? ' draggable="true"' : '') + '>' +
+      (canDrag ? '<span class="fxGrip" title="Glisser pour réordonner">⠿</span>' : '') +
+      '<input type="checkbox" class="form-check-input fxRowChk" title="Afficher dans la console"' + (on ? ' checked' : '') + '>' +
+      '<span class="fxRowName">' + escapeHtml(e.label) + '</span><span class="fxRowBadges">' + badges + '</span>' +
+      (on && keyOf[e.id] && keyOf[e.id] <= 9 ? '<kbd title="Touche du clavier">' + keyOf[e.id] + '</kbd>' : '') + '</li>';
+  }).join('') || '<li class="fxEmpty">Aucun effet.</li>');
+  $('#fxLibList li').removeClass('active').filter('[data-key="' + (fxEditKey || '') + '"]').addClass('active');
+  $('#fxConsoleCount').text(inConsole + ' / ' + all.length + ' dans la console');
+  $('#fxFilters .fxChip').removeClass('active').filter('[data-filter="' + fxFilter + '"]').addClass('active');
+  $('#fxRestoreRemoved').prop('hidden', !(fxCatalog.removed || []).length);
+}
+function renderFxConsoleList(){ renderFxLibList(); }
+function fxToggleConsole(ids, show){
+  var hid = (fxCatalog.hidden || []).filter(function(h){ return ids.indexOf(h) < 0; });
+  if(!show) hid = hid.concat(ids);
+  fxCatalog.hidden = hid; renderFxButtons(); renderFxLibList(); fxSaveConsole();
+}
+$(document).on('change', '#fxLibList .fxRowChk', function(){ fxToggleConsole([$(this).closest('li').attr('data-key')], $(this).is(':checked')); });
+$(document).on('click', '#fxLibList .fxRowChk', function(e){ e.stopPropagation(); });
+$(document).on('click', '[data-bulk]', function(e){
+  e.preventDefault();
+  var ids = fxVisibleList().map(function(x){ return x.id; });
+  if(ids.length && (ids.length < 3 || confirm(($(this).attr('data-bulk') === 'show' ? 'Afficher ' : 'Masquer ') + ids.length + ' effets dans la console ?'))) fxToggleConsole(ids, $(this).attr('data-bulk') === 'show');
+});
+$(document).on('click', '#fxFilters .fxChip', function(){ fxFilter = $(this).attr('data-filter'); renderFxLibList(); });
+$('#fxSearch').on('input', function(){ fxQuery = $(this).val().trim(); renderFxLibList(); });
+$('#fxNewBtn').on('click', function(){ fxFillForm(null); $('#fxName').trigger('focus'); });
+// Glisser-deposer (filtre « Dans la console » sans recherche) : l'ordre devient celui des touches 1-9.
+var fxDragEl = null;
+$(document).on('dragstart', '#fxLibList li[draggable]', function(e){ fxDragEl = this; $(this).addClass('dragging'); try { e.originalEvent.dataTransfer.effectAllowed = 'move'; e.originalEvent.dataTransfer.setData('text/plain', $(this).attr('data-key')); } catch(x){} });
+$(document).on('dragover', '#fxLibList li[draggable]', function(e){
+  if(!fxDragEl || fxDragEl === this) return; e.preventDefault();
+  var r = this.getBoundingClientRect(), after = (e.originalEvent.clientY - r.top) > r.height / 2;
+  if(after) $(this).after(fxDragEl); else $(this).before(fxDragEl);
+});
+$(document).on('dragend drop', '#fxLibList li', function(e){
+  if(!fxDragEl) return; e.preventDefault();
+  $(fxDragEl).removeClass('dragging'); fxDragEl = null;
+  fxCatalog.order = $('#fxLibList li[data-key]').map(function(){ return $(this).attr('data-key'); }).get();
+  renderFxButtons(); renderFxLibList(); fxSaveConsole();
 });
 function fxSend(id){
   if(!buzzSocket || !id) return;
@@ -3822,22 +3882,13 @@ function fxEditable(key){
   var b = fxCatalog.builtin.filter(function(x){ return x.id === key; })[0];
   return b ? { key: b.id, name: b.label, media: null, sound: null, animation: b.animation, jingle: b.jingle, duration: b.duration, caption: '' } : null;
 }
-function renderFxLibList(){
-  var html = '<li class="fxNew" data-key="">＋ Nouvel effet</li><li class="fxGroup">Intégrés</li>' + fxBuiltinsShown().map(function(e){
-    return '<li data-key="' + escapeHtml(e.id) + '">' + escapeHtml(e.label) + (e.overridden ? ' <small>(modifié)</small>' : '') + '</li>';
-  }).join('');
-  var c = fxCustomsShown();
-  if(c.length) html += '<li class="fxGroup">Mes effets</li>' + c.map(function(e){ return '<li data-key="' + e.key + '">⭐ ' + escapeHtml(e.name) + '</li>'; }).join('');
-  $('#fxLibList').html(html);
-  $('#fxLibList li').removeClass('active').filter('[data-key="' + (fxEditKey || '') + '"]').addClass('active');
-  $('#fxRestoreRemoved').prop('hidden', !(fxCatalog.removed || []).length);
-}
 $('#manageEffectsButton').on('click', function(){
-  loadFxCatalog().then(function(){ fxFillSelects(); renderFxLibList(); renderFxConsoleList(); fxFillForm(null); $('#fxLibraryModal').modal('show'); });
+  fxFilter = 'all'; fxQuery = ''; $('#fxSearch').val('');
+  loadFxCatalog().then(function(){ fxFillSelects(); renderFxLibList(); fxFillForm(null); $('#fxLibraryModal').modal('show'); });
 });
-$(document).on('click', '#fxLibList li', function(){
+$(document).on('click', '#fxLibList li[data-key]', function(){
   var key = $(this).attr('data-key');
-  if(key) fxFillForm(fxEditable(key)); else fxFillForm(null);
+  if(key) fxFillForm(fxEditable(key));
 });
 $('#fxMediaPick').on('click', function(){ fxPickTarget = 'media'; $('#fxFileInput').attr('accept', 'image/*,video/*').val('').trigger('click'); });
 $('#fxSoundPick').on('click', function(){ fxPickTarget = 'sound'; $('#fxFileInput').attr('accept', 'audio/*').val('').trigger('click'); });
@@ -3850,6 +3901,13 @@ $('#fxFileInput').on('change', function(){
   }).catch(function(){ showToast('Envoi impossible.', 'error'); });
 });
 $('#fxMediaClear').on('click', function(){ fxForm.media = null; fxRefreshFiles(); });
+$('#fxSoundPlayer').on('error', function(){
+  if(!fxForm.sound) return;
+  var url = this.src;
+  fetch(url, { method: 'HEAD' }).then(function(r){
+    $('#fxSoundState').text('⚠ Ce son ne peut pas être lu (' + (r.ok ? 'format non reconnu' : 'fichier introuvable, HTTP ' + r.status) + '). Choisissez-en un autre.');
+  }).catch(function(){ $('#fxSoundState').text('⚠ Ce son ne peut pas être lu (serveur injoignable).'); });
+});
 $('#fxSoundClear').on('click', function(){ fxForm.sound = null; fxRefreshFiles(); });
 $('#fxMediaUrl').on('input', function(){ var v = $(this).val().trim(); if(v || /^https:/.test(fxForm.media || '')) fxForm.media = v || null; $('#fxMediaClear').prop('hidden', !fxForm.media); });
 function fxFormPayload(){
@@ -3992,6 +4050,12 @@ $(document).on('click', '#fxSndList .fxSndUse', function(){
   fetch(BUZZ_SERVER_URL + '/api/sound-import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: x.id }) })
     .then(function(r){ return r.json(); }).then(function(d){
       $b.prop('disabled', false).text('Utiliser');
+      if(d.error && d.preview && /^https:/.test(d.preview)){
+        // Telechargement impossible : on garde le lien direct de l'apercu Freesound (lu en ligne, internet requis).
+        fxForm.sound = d.preview; fxRefreshFiles();
+        if(!$('#fxName').val().trim() && x.name) $('#fxName').val(x.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60));
+        showToast(d.error + ' Lien direct utilisé à la place (internet requis le soir J).', 'warning'); return;
+      }
       if(d.error){ showToast(d.error, 'error'); return; }
       fxForm.sound = d.url; fxRefreshFiles();
       if(!$('#fxName').val().trim() && d.name) $('#fxName').val(d.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 60));
@@ -4280,6 +4344,7 @@ function fxPlaySoundFile(url, ms){
         fxSoundUnlocked = false;
       } else if(window.console) console.warn('Son d\'effet non lu :', url, err && err.message);
     });
+    a.addEventListener('error', function(){ if(window.console) console.warn('Son d\'effet illisible (fichier introuvable ou format non reconnu) :', url); });
     setTimeout(function(){ a.pause(); }, ms + 4000);
   } catch(e){}
 }
