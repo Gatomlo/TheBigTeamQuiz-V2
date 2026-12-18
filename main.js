@@ -3605,6 +3605,8 @@ $('#atScExport').on('click', function(){
   var s = curScenario(); if(!s){ showToast('Sélectionnez un scénario.', 'error'); return; }
   atFlush(); atDownload('/api/export?scenarios=' + s.id, 'scenario-' + atSlug(s.name) + '.zip');
 });
+$('#atImportReplace').on('change', function(){ if(this.checked) $('#atImportCopy').prop('checked', false); });
+$('#atImportCopy').on('change', function(){ if(this.checked) $('#atImportReplace').prop('checked', false); });
 $('#atImportButton, #atScImport').on('click', function(){ $('#atImportFile').val('').trigger('click'); });
 function atPostImport(buf, query){
   return fetch(BUZZ_SERVER_URL + '/api/import' + query, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: buf })
@@ -3613,8 +3615,10 @@ function atPostImport(buf, query){
 function atImportSummary(r){
   var lines = [];
   if(r.epreuves.created.length) lines.push('Épreuves à créer : ' + r.epreuves.created.join(', '));
+  if(r.epreuves.replaced && r.epreuves.replaced.length) lines.push('Épreuves à REMPLACER (questions et réglages écrasés) : ' + r.epreuves.replaced.join(', '));
   if(r.epreuves.reused.length) lines.push('Épreuves déjà présentes (réutilisées) : ' + r.epreuves.reused.join(', '));
   if(r.scenarios.created.length) lines.push('Scénarios à créer : ' + r.scenarios.created.join(', '));
+  if(r.scenarios.replaced && r.scenarios.replaced.length) lines.push('Scénarios à REMPLACER (déroulé et réglages écrasés) : ' + r.scenarios.replaced.join(', '));
   if(r.scenarios.skipped.length) lines.push('Scénarios ignorés (déjà présents) : ' + r.scenarios.skipped.join(', '));
   lines.push('Médias à copier : ' + r.medias);
   if(r.warnings.length) lines.push('⚠ ' + r.warnings.slice(0, 6).join('\n⚠ '));
@@ -3629,18 +3633,18 @@ function atReloadAfterImport(){
 }
 $('#atImportFile').on('change', function(){
   var file = this.files && this.files[0]; if(!file) return;
-  var conflict = $('#atImportCopy').is(':checked') ? 'copy' : 'skip';
+  var conflict = $('#atImportReplace').is(':checked') ? 'replace' : ($('#atImportCopy').is(':checked') ? 'copy' : 'skip');
   atStatus('Analyse de l\'archive…');
   file.arrayBuffer().then(function(buf){
     return atPostImport(buf, '?dry=1&conflict=' + conflict).then(function(preview){
-      var nothing = !preview.epreuves.created.length && !preview.scenarios.created.length;
+      var nothing = !preview.epreuves.created.length && !preview.scenarios.created.length && !(preview.epreuves.replaced || []).length && !(preview.scenarios.replaced || []).length;
       if(nothing){ alert('Rien à importer.\n\n' + atImportSummary(preview)); atStatus('Enregistré'); return null; }
       if(!confirm('Importer cette archive ?\n\n' + atImportSummary(preview))){ atStatus('Enregistré'); return null; }
       atStatus('Import en cours…');
       return atPostImport(buf, '?conflict=' + conflict).then(function(done){
         return atReloadAfterImport().then(function(){
           atStatus('Enregistré');
-          showToast('Import terminé : ' + done.epreuves.created.length + ' épreuve(s), ' + done.scenarios.created.length + ' scénario(s), ' + done.medias + ' média(s).', 'success');
+          showToast('Import terminé : ' + (done.epreuves.created.length + (done.epreuves.replaced || []).length) + ' épreuve(s), ' + (done.scenarios.created.length + (done.scenarios.replaced || []).length) + ' scénario(s), ' + done.medias + ' média(s).', 'success');
         });
       });
     });

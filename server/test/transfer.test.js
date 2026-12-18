@@ -78,6 +78,23 @@ test('export puis import : epreuves manquantes creees, medias copies, doublons r
   assert.equal(fs.readFileSync(path.join(__dirname, '..', 'public', q.images[0])).toString(), 'PNGDATA');
   const sc = (await api('GET', '/api/scenarios')).find((s) => s.name === 'Soiree');
   assert.deepEqual([sc.epreuves[0].mode_override, sc.epreuves[0].default_points_override], [{ mode: 'ranking' }, 9]);
+
+  // mode 'replace' : on abime l'existant puis on reimporte l'archive -> contenu remplace, ids conserves
+  await api('POST', `/api/epreuves/${ep.id}/questions`, { text: 'Q en trop', qcm_options: ['x', 'y'], qcm_correct_index: 0 });
+  await api('PUT', `/api/epreuves/${ep.id}`, { name: 'Cine', response_type: 'qcm', default_points: 1 });
+  const dryR = await importRaw(zip, '?dry=1&conflict=replace');
+  assert.deepEqual([dryR.epreuves.replaced, dryR.scenarios.replaced], [['Cine'], ['Soiree']]);
+  assert.equal((await api('GET', '/api/epreuves')).find((e) => e.id === ep.id).questions.length, 2, 'simulation : rien ecrit');
+  const upd = await importRaw(zip, '?conflict=replace');
+  assert.deepEqual([upd.epreuves.replaced, upd.epreuves.created, upd.scenarios.replaced, upd.scenarios.created], [['Cine'], [], ['Soiree'], []]);
+  const ep2 = (await api('GET', '/api/epreuves')).find((e) => e.name === 'Cine');
+  assert.equal(ep2.id, ep.id);
+  assert.equal(ep2.default_points, 7);
+  assert.equal(ep2.questions.length, 1);
+  const scs = (await api('GET', '/api/scenarios')).filter((x) => x.name === 'Soiree');
+  assert.equal(scs.length, 1);
+  assert.equal(scs[0].id, sc.id);
+  assert.equal(scs[0].epreuves.length, 1);
 });
 
 test('import d\'un JSON seul, avertissements et refus des fichiers invalides', async () => {

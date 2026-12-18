@@ -123,12 +123,12 @@ function create(deps) {
     return name + ' (' + n + ')';
   }
 
-  // opts : { dry, conflict: 'skip' | 'copy' }. 'skip' : une epreuve/un scenario de meme nom est reutilise / ignore ;
+  // opts : { dry, conflict: 'skip' | 'copy' | 'replace' }. 'replace' : met a jour (contenu remplace) ; 'skip' : une epreuve/un scenario de meme nom est reutilise / ignore ;
   // 'copy' : importe sous un nouveau nom. Renvoie un compte rendu.
   function runImport(buf, opts) {
     const o = opts || {};
     const { doc, zip } = parseInput(buf);
-    const report = { epreuves: { created: [], reused: [] }, scenarios: { created: [], skipped: [] }, medias: 0, warnings: [] };
+    const report = { epreuves: { created: [], reused: [], replaced: [] }, scenarios: { created: [], skipped: [], replaced: [] }, medias: 0, warnings: [] };
     const written = [];            // medias copies (a supprimer si l'import echoue)
     const mediaCache = new Map();  // nom d'archive -> /uploads/xxx
     const importMedia = (ref) => {
@@ -153,12 +153,23 @@ function create(deps) {
     const insQ = db.prepare('INSERT INTO questions (epreuve_id, order_index, text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start, teaser) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)');
     const archiveEp = new Map((doc.epreuves || []).map((e) => [e && e.name, e]));
 
+    const epFields = (e) => [TYPES.includes(e.response_type) ? e.response_type : 'buzzer', str(e.category, 100), Math.max(0, parseInt(e.default_points, 10)) || 10, e.timer_enabled ? 1 : 0,
+      Math.max(1, parseInt(e.timer_seconds, 10)) || 30, str(e.host_note), JSON.stringify(gm.normalizeModeSettings(e.mode_settings))];
     const createEpreuve = (e, forcedName) => {
       const name = forcedName || str(e.name, 200);
-      const type = TYPES.includes(e.response_type) ? e.response_type : 'buzzer';
       if (o.dry) return -1;
-      const id = Number(insEp.run(name, type, str(e.category, 100), Math.max(0, parseInt(e.default_points, 10)) || 10, e.timer_enabled ? 1 : 0,
-        Math.max(1, parseInt(e.timer_seconds, 10)) || 30, str(e.host_note), JSON.stringify(gm.normalizeModeSettings(e.mode_settings))).lastInsertRowid);
+      const id = Number(insEp.run(name, ...epFields(e)).lastInsertRowid);
+      fillQuestions(id, e);
+      return id;
+    };
+    // 'replace' : met a jour l'epreuve locale de meme nom (reglages + toutes les questions remplacees ; l'id est conserve).
+    const replaceEpreuve = (id, e) => {
+      if (o.dry) return;
+      db.prepare('UPDATE epreuves SET response_type=?, category=?, default_points=?, timer_enabled=?, timer_seconds=?, host_note=?, mode_settings=? WHERE id=?').run(...epFields(e), id);
+      db.prepare('DELETE FROM questions WHERE epreuve_id = ?').run(id);
+      fillQuestions(id, e);
+    };
+    const fillQuestions = (id, e) => {
       (Array.isArray(e.questions) ? e.questions : []).slice(0, 5000).forEach((q, i) => {
         if (!q || typeof q !== 'object') return;
         const media = normalizeMedia(q.media_url, q.media_start);
@@ -168,7 +179,6 @@ function create(deps) {
           opts2 ? JSON.stringify(opts2) : null, Number.isInteger(q.qcm_correct_index) ? q.qcm_correct_index : null,
           str(q.host_note), str(q.hint), media.url, media.start, str(q.teaser, 1000));
       });
-      return id;
     };
 
     // Resout une epreuve par son nom : locale si elle existe (et 'skip'), sinon creee depuis l'archive.
@@ -177,7 +187,11 @@ function create(deps) {
       const local = findEp.get(name);
       const src = archiveEp.get(name);
       let id = null;
-      if (local && !(o.conflict === 'copy' && src && !fromScenario)) {
+      if (local && src && o.conflict === 'replace') {
+        id = local.id;
+        replaceEpreuve(id, src);
+        if (!report.epreuves.replaced.includes(name)) report.epreuves.replaced.push(name);
+      } else if (local && !(o.conflict === 'copy' && src && !fromScenario)) {
         id = local.id;
         if (!report.epreuves.reused.includes(name)) report.epreuves.reused.push(name);
       } else if (src) {
@@ -210,9 +224,10 @@ function create(deps) {
       const insLink = db.prepare('INSERT INTO scenario_epreuves (scenario_id, epreuve_id, order_index, response_type_override, default_points_override, mode_override) VALUES (?,?,?,?,?,?)');
       (doc.scenarios || []).forEach((s) => {
         if (!s || !str(s.name, 200)) { report.warnings.push('Scenario sans nom ignore.'); return; }
-        const taken = db.prepare('SELECT 1 FROM scenarios WHERE name = ?').get(s.name);
-        if (taken && o.conflict !== 'copy') { report.scenarios.skipped.push(s.name); return; }
-        const finalName = taken ? uniqueName('scenarios', s.name) : s.name;
+        const taken = db.prepare('SELECT id FROM scenarios WHERE name = ?').get(s.name);
+        const replacing = taken && o.conflict === 'replace';
+        if (taken && o.conflict !== 'copy' && !replacing) { report.scenarios.skipped.push(s.name); return; }
+        const finalName = taken && !replacing ? uniqueName('scenarios', s.name) : s.name;
         const links = [];
         (Array.isArray(s.epreuves) ? s.epreuves : []).forEach((l) => {
           const name = l && str(l.name, 200);
@@ -222,14 +237,22 @@ function create(deps) {
           links.push({ id, l });
         });
         if (!o.dry) {
-          const sid = Number(insSc.run(finalName, s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules))).lastInsertRowid);
+          let sid;
+          if (replacing) {
+            sid = taken.id;
+            db.prepare('UPDATE scenarios SET show_menu_on_display=?, vote_settings=?, fx_rules=? WHERE id=?')
+              .run(s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules)), sid);
+            db.prepare('DELETE FROM scenario_epreuves WHERE scenario_id = ?').run(sid);
+          } else {
+            sid = Number(insSc.run(finalName, s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules))).lastInsertRowid);
+          }
           links.forEach(({ id, l }, i) => {
             const ov = gm.sanitizeOverride(l.mode_override);
             insLink.run(sid, id, i, TYPES.includes(l.response_type_override) ? l.response_type_override : null,
               parseInt(l.default_points_override, 10) || null, ov ? JSON.stringify(ov) : null);
           });
         }
-        report.scenarios.created.push(finalName);
+        (replacing ? report.scenarios.replaced : report.scenarios.created).push(finalName);
       });
       if (o.dry) db.exec('ROLLBACK'); else db.exec('COMMIT');
     } catch (e) {

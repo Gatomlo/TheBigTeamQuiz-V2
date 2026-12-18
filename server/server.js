@@ -643,11 +643,11 @@ app.get('/api/export', (req, res) => {
     res.send(zip);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
-// POST /api/import?dry=1&conflict=skip|copy : corps = archive .zip (ou .json) brut. dry=1 : simulation, rien n'est ecrit.
+// POST /api/import?dry=1&conflict=skip|copy|replace : corps = archive .zip (ou .json) brut. dry=1 : simulation, rien n'est ecrit.
 app.post('/api/import', express.raw({ type: () => true, limit: '600mb' }), (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Aucun fichier recu' });
   try {
-    res.json(transfer.runImport(req.body, { dry: req.query.dry === '1', conflict: req.query.conflict === 'copy' ? 'copy' : 'skip' }));
+    res.json(transfer.runImport(req.body, { dry: req.query.dry === '1', conflict: ['copy', 'replace'].includes(req.query.conflict) ? req.query.conflict : 'skip' }));
   } catch (e) { res.status(400).json({ error: e.message || 'Import impossible' }); }
 });
 

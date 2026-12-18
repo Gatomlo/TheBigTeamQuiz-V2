@@ -44,3 +44,4 @@ Outil de quiz en direct pour team building (Team Building du Phoenix) : l'animat
 
 - Recherche de GIF (GIPHY) : `GET /api/gif-search` côté serveur (`server/server.js`), clé saisie dans l'app (« Clé GIPHY… » de la modale d'effets, table `settings.giphy_api_key`) ou `GIPHY_API_KEY` ; ne jamais renvoyer la clé au navigateur. Test : `server/test/fxlive.test.js`.
 - Banque de sons (Freesound, CC0) : `GET /api/sound-search`, `POST /api/sound-import` (télécharge l'aperçu MP3 dans les uploads), clé saisie dans l'app ou `FREESOUND_API_KEY`. Jingles synthétisés : `fxSynth` dans `main.js`. Test : `server/test/fxlive.test.js`.
+- Import en mode « Mettre à jour » (`POST /api/import?conflict=replace`, case `#atImportReplace`) : une épreuve/un scénario de même nom est mis à jour (id conservé ; questions et déroulé entièrement remplacés par ceux de l'archive). `skip` (défaut) réutilise/ignore, `copy` crée « Nom (2) ». Test : `server/test/transfer.test.js`.
