@@ -1,0 +1,38 @@
+{
+  "format": "thebigteamquiz",
+  "version": 1,
+  "epreuves": [
+    {
+      "name": "Exemple – QCM d'échauffement",
+      "response_type": "qcm",
+      "category": "Culture générale",
+      "default_points": 10,
+      "timer_enabled": true,
+      "timer_seconds": 20,
+      "host_note": "Manche conviviale : toutes les équipes qui répondent juste marquent.",
+      "mode_settings": { "mode": "allfriends" },
+      "questions": [
+        {
+          "text": "Quelle est la capitale de la Belgique ?",
+          "images": [],
+          "qcm_options": ["Anvers", "Bruxelles", "Liège", "Gand"],
+          "qcm_correct_index": 1,
+          "host_note": "Bruxelles. Anecdote : la ville compte 19 communes.",
+          "teaser": "Géographie : capitale"
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "Exemple – Soirée courte",
+      "show_menu_on_display": true,
+      "vote_settings": { "auto": false, "count": 0, "duration": 30, "live": false, "autoLaunch": false },
+      "fx_rules": { "enabled": true, "phones": false, "rules": [
+        { "event": "first-correct", "fx": "confetti", "caption": "🎉 {team} !", "epreuve": null },
+        { "event": "epreuve-end", "fx": "jingle-fanfare", "caption": "", "epreuve": null }
+      ] },
+      "epreuves": [ { "name": "Exemple – QCM d'échauffement", "response_type_override": null, "default_points_override": null, "mode_override": null } ]
+    }
+  ]
+}

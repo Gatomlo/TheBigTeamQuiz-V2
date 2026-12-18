@@ -1,0 +1,11 @@
+{
+  "repo": "Gatomlo/TheBigTeamQuiz-V2",
+  "ref": "main",
+  "commit": "67701d188d853bb06162163528a6961c006a5dce",
+  "checked_at": "2026-12-18",
+  "files": {
+    "server/transfer.js": "e47f9083b54443e0c5ede65129adbbb35a0e6c8cf7791f7a5c4aa89b83cb9dd2",
+    "server/gamemodes.js": "f1a0ca54cac01bfa80ef821b36b2f48a9a24d5987d1e65e503d26366d73e80d8",
+    "server/fx.js": "def7c5a422d07456c2aebd79529b112436fd299956de4336e42e833f5d0269ff"
+  }
+}
