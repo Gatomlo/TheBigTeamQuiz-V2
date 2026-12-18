@@ -2083,3 +2083,13 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 #atelierModal .atRingBig::before{ content:""; position:absolute; inset:8px; border-radius:50%; background:var(--surface); z-index:-1; }
 #atelierModal .atCheckList .atFix{ margin-left:auto; color:var(--pb); white-space:nowrap; font-size:12px; font-weight:700; }
 #atelierModal .atCheckList li{ gap:8px; }
+
+#atelierModal .atQBar2{ border-bottom:1px solid var(--line); padding:8px 14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+#atelierModal .atQTableWrap{ padding:6px 10px 12px; overflow-x:auto; }
+#atelierModal .atQTable{ width:100%; border-collapse:collapse; }
+#atelierModal .atQTable th{ font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); text-align:left; padding:6px 4px; }
+#atelierModal .atQTable td{ padding:3px 3px; border-top:1px solid var(--line); }
+#atelierModal .atQTable .atQN{ font-family:var(--f-display); font-size:22px; color:var(--muted); text-align:center; width:34px; }
+#atelierModal .atQTable input{ width:100%; min-width:120px; background:var(--surface-2); border:1px solid transparent; color:var(--fg); border-radius:6px; padding:6px 8px; font:inherit; }
+#atelierModal .atQTable input:focus{ border-color:var(--pb); outline:0; background:var(--surface); }
+#atelierModal .atQTable input:disabled{ opacity:.5; }

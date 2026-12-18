@@ -2543,6 +2543,7 @@ function selectEpreuve(id, questionId){
   if(!e){ renderEpreuvesList(); return; }
   currentQuestionId = questionId != null ? questionId : (e.questions.length ? e.questions[0].id : null);
   fillEpreuveSettings(e);
+  if(atTableMode) setTimeout(function(){ setTableMode(true); }, 0);
   renderEpreuveHeader();
   renderQuestionsList();
   renderQuestionEditor();
@@ -2711,12 +2712,6 @@ function renderQuestionsList(){
 }
 var atQFilter = 'all';
 var atListAudio = null, atListPath = '';
-function syncPlayButtons(){
-  $('#questionsList .atPlay').each(function(){
-    var on = atListAudio && !atListAudio.paused && $(this).attr('data-play') === atListPath;
-    $(this).text(on ? '⏸' : '▶').toggleClass('on', !!on);
-  });
-}
 function atStopListAudio(){ if(atListAudio){ atListAudio.pause(); } syncPlayButtons(); }
 $('#questionsList').on('click', '.atPlay', function(ev){
   ev.stopPropagation();
@@ -2732,6 +2727,108 @@ $('#questionsList').on('click', '.atPlay', function(ev){
   syncPlayButtons();
 });
 $('#atelierModal').on('hidden.bs.modal', atStopListAudio);
+// ---- Saisie rapide en tableau ----
+var atTableMode = false;
+function renderQTable(){
+  var e = curEpreuve(); if(!e) return;
+  var qcm = e.response_type === 'qcm';
+  $('#atQTable').html(e.questions.map(function(q, i){
+    var path = qMediaPath(q);
+    return '<tr data-qid="' + q.id + '"><td class="atQN">' + (i + 1) + '</td>' +
+      '<td>' + (path ? '<button type="button" class="atPlay" data-play="' + escapeHtml(path) + '" aria-label="Écouter">▶</button>' : '') + '</td>' +
+      '<td><input type="text" data-f="text" value="' + escapeHtml(q.text || '') + '" placeholder="' + escapeHtml(path ? questionLabel(q, i) : 'Question') + '"></td>' +
+      '<td><input type="text" data-f="host_note" value="' + escapeHtml(q.host_note || '') + '"' + (qcm ? ' disabled title="En QCM, la réponse se règle dans l\'éditeur (choix)"' : '') + ' placeholder="Réponse"></td>' +
+      '<td><input type="text" data-f="hint" value="' + escapeHtml(q.hint || '') + '" placeholder="Indice / anecdote"></td></tr>';
+  }).join(''));
+  syncPlayButtons();
+}
+function setTableMode(on){
+  atTableMode = on;
+  $('#atQViewToggle').attr('aria-pressed', String(on)).toggleClass('atPri', on);
+  $('#questionsList, #atQSearchBox').prop('hidden', on);
+  $('#atQTableWrap').prop('hidden', !on);
+  var e = curEpreuve();
+  $('#atQId3').prop('hidden', !on || !e || !e.questions.some(function(q){ return q.audio_path; }));
+  if(on) renderQTable(); else { renderQuestionsList(); renderQuestionEditor(); }
+}
+$('#atQViewToggle').on('click', function(){ atFlush().then(function(){ setTableMode(!atTableMode); }); });
+$('#atQTable').on('input', 'input', function(){
+  var e = curEpreuve(), id = parseInt($(this).closest('tr').attr('data-qid'), 10);
+  var q = e && e.questions.find(function(x){ return x.id === id; }); if(!q) return;
+  q[$(this).attr('data-f')] = $(this).val();
+  if(id === currentQuestionId) renderQuestionEditor();
+  renderEpreuveHeader(); renderEpreuvesList();
+  atScheduleSave('q' + id, function(){ return atApi('PUT', '/api/questions/' + id, questionPayload(e, q)); });
+});
+$('#atQTable').on('keydown', 'input', function(ev){
+  if(ev.key !== 'Enter') return;
+  ev.preventDefault();
+  var f = $(this).attr('data-f'), $next = $(this).closest('tr').next().find('input[data-f="' + f + '"]:not(:disabled)');
+  if($next.length){
+    $next.trigger('focus').trigger('select');
+    var $p = $next.closest('tr').find('.atPlay'); if($p.length) $p.trigger('click');
+  }
+});
+$('#atQTable').on('click', '.atPlay', function(ev){ ev.stopPropagation(); });
+$('#atQTable').on('click', '.atPlay', function(){
+  var path = $(this).attr('data-play');
+  if(atListAudio && atListPath === path && !atListAudio.paused){ atListAudio.pause(); syncPlayButtons(); return; }
+  if(atListAudio) atListAudio.pause();
+  atListPath = path; atListAudio = new Audio(mediaUrl(path));
+  atListAudio.addEventListener('ended', syncPlayButtons); atListAudio.addEventListener('pause', syncPlayButtons);
+  var p = atListAudio.play(); if(p && p.catch) p.catch(function(){ atStatus('Lecture impossible'); });
+  syncPlayButtons();
+});
+function syncPlayButtons(){
+  $('#questionsList .atPlay, #atQTable .atPlay').each(function(){
+    var on = atListAudio && !atListAudio.paused && $(this).attr('data-play') === atListPath;
+    $(this).text(on ? '⏸' : '▶').toggleClass('on', !!on);
+  });
+}
+
+// Lecture des etiquettes ID3 (v2.3 / v2.4) d'un mp3 : artiste + titre.
+function id3Text(bytes){
+  if(!bytes.length) return '';
+  var enc = bytes[0], body = bytes.subarray(1), label = enc === 0 ? 'iso-8859-1' : enc === 3 ? 'utf-8' : (enc === 2 ? 'utf-16be' : 'utf-16le');
+  if(enc === 1 && body.length > 1 && body[0] === 0xFE && body[1] === 0xFF){ label = 'utf-16be'; body = body.subarray(2); }
+  else if(enc === 1 && body.length > 1 && body[0] === 0xFF && body[1] === 0xFE){ body = body.subarray(2); }
+  try { return new TextDecoder(label).decode(body).replace(/\u0000+$/g, '').replace(/\u0000/g, ' / ').trim(); } catch(err){ return ''; }
+}
+function id3Parse(buf){
+  var b = new Uint8Array(buf);
+  if(b.length < 10 || b[0] !== 0x49 || b[1] !== 0x44 || b[2] !== 0x33) return null;
+  var ver = b[3], size = (b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9], pos = 10, end = Math.min(b.length, 10 + size), out = {};
+  while(pos + 10 <= end){
+    var id = String.fromCharCode(b[pos], b[pos + 1], b[pos + 2], b[pos + 3]);
+    if(!/^[A-Z0-9]{4}$/.test(id)) break;
+    var fs = ver === 4 ? ((b[pos + 4] << 21) | (b[pos + 5] << 14) | (b[pos + 6] << 7) | b[pos + 7]) : ((b[pos + 4] * 16777216) + (b[pos + 5] << 16) + (b[pos + 6] << 8) + b[pos + 7]);
+    if(fs <= 0 || pos + 10 + fs > b.length) break;
+    if(id === 'TIT2' || id === 'TPE1') out[id] = id3Text(b.subarray(pos + 10, pos + 10 + fs));
+    pos += 10 + fs;
+  }
+  return (out.TIT2 || out.TPE1) ? { title: out.TIT2 || '', artist: out.TPE1 || '' } : null;
+}
+function id3Fetch(path){
+  return fetch(mediaUrl(path), { headers: { Range: 'bytes=0-262143' } }).then(function(r){ return r.ok ? r.arrayBuffer() : null; }).then(function(buf){ return buf ? id3Parse(buf) : null; }).catch(function(){ return null; });
+}
+$('#atQId3').on('click', function(){
+  var e = curEpreuve(); if(!e) return;
+  var todo = e.questions.filter(function(q){ return q.audio_path && !(q.host_note || '').trim(); });
+  if(!todo.length){ $('#atQId3Msg').text('Toutes les réponses audio sont déjà renseignées : rien à remplir.'); return; }
+  $('#atQId3Msg').text('Lecture des étiquettes…');
+  var filled = 0, none = 0;
+  Promise.all(todo.map(function(q){
+    return id3Fetch(q.audio_path).then(function(t){
+      if(!t){ none++; return; }
+      q.host_note = (t.artist && t.title ? t.artist + ' — ' + t.title : (t.title || t.artist)); filled++;
+      atScheduleSave('q' + q.id, function(){ return atApi('PUT', '/api/questions/' + q.id, questionPayload(e, q)); });
+    });
+  })).then(function(){
+    $('#atQId3Msg').text(plural(filled, 'réponse remplie', 'réponses remplies') + (none ? ' · ' + plural(none, 'fichier sans étiquette', 'fichiers sans étiquettes') : '') + ' (vérifiez-les).');
+    renderQTable(); renderEpreuveHeader(); renderEpreuvesList();
+  });
+});
+
 $('#atQSearch').on('input', function(){ atQSearch = $(this).val(); renderQuestionsList(); });
 $('#atQFilter').on('click', '.atChip', function(){
   atQFilter = $(this).attr('data-f');

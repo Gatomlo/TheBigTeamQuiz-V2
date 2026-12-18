@@ -742,6 +742,11 @@
                   <div class="atRowEnd"><button id="deleteEpreuveButton" type="button" class="atBtn atDel atSm">Supprimer l'épreuve</button></div>
                 </div>
 
+                <div class="atQBar atQBar2">
+                  <button type="button" class="atBtn atSm" id="atQViewToggle" aria-pressed="false" title="Tableau pour saisir questions, réponses et indices à la chaîne">☰ Saisie rapide</button>
+                  <button type="button" class="atBtn atSm" id="atQId3" hidden title="Remplit les réponses vides depuis l'artiste et le titre des fichiers audio">🏷 Remplir depuis les étiquettes</button>
+                  <span class="atHelp" id="atQId3Msg"></span>
+                </div>
                 <div class="atQBar" id="atQSearchBox" hidden>
                   <input type="search" class="form-control form-control-sm" id="atQSearch" placeholder="Chercher dans les questions et réponses…" aria-label="Chercher dans les questions">
                   <div class="atChips" id="atQFilter">
@@ -750,6 +755,8 @@
                   </div>
                 </div>
                 <div id="questionsList" role="list"></div>
+                <div id="atQTableWrap" class="atQTableWrap" hidden><table class="atQTable"><thead><tr><th>#</th><th></th><th>Question</th><th>Réponse</th><th>Indice / anecdote</th></tr></thead><tbody id="atQTable"></tbody></table>
+                  <p class="atHelp">Entrée = ligne suivante (le morceau suivant démarre) · Tab = champ suivant. Enregistrement automatique.</p></div>
 
                 <div class="atQuick">
                   <h3>Ajout rapide</h3>
