@@ -383,6 +383,19 @@
 							<label class="fxLbl">Nom<input type="text" id="fxName" class="form-control form-control-sm" maxlength="60"></label>
 							<label class="fxLbl">Image, GIF ou vidéo<span class="fxFile"><button type="button" class="btn btn-outline-secondary btn-sm" id="fxMediaPick">Choisir…</button><span id="fxMediaName" class="fxFileName"></span><button type="button" class="btn btn-link btn-sm" id="fxMediaClear" hidden>retirer</button></span>
 								<input type="text" id="fxMediaUrl" class="form-control form-control-sm" placeholder="ou lien https://… (GIF, image, vidéo)"></label>
+							<div class="fxGif">
+								<button type="button" class="btn btn-outline-secondary btn-sm" id="fxGifToggle">🔍 Chercher un GIF (GIPHY)</button>
+								<div id="fxGifPanel" class="fxGifPanel" hidden>
+									<div class="fxGifBar"><input type="text" id="fxGifQuery" class="form-control form-control-sm" placeholder="ex. applaudissements, bravo, fête…" maxlength="80"><button type="button" class="btn btn-primary btn-sm" id="fxGifSearch">Chercher</button></div>
+									<div class="fxGifKey"><span id="fxGifKeyState"></span> <button type="button" class="btn btn-link btn-sm p-0" id="fxGifKeyEdit">Clé GIPHY…</button>
+										<div id="fxGifKeyForm" class="fxGifBar" hidden><input type="password" id="fxGifKeyInput" class="form-control form-control-sm" placeholder="Collez votre clé API GIPHY" autocomplete="off" maxlength="64"><button type="button" class="btn btn-primary btn-sm" id="fxGifKeySave">Enregistrer</button><button type="button" class="btn btn-outline-secondary btn-sm" id="fxGifKeyClear" title="Supprimer la clé">✕</button></div>
+										<div class="fxGifHelp">Clé gratuite : <a href="https://developers.giphy.com/" target="_blank" rel="noopener">developers.giphy.com</a> → Create an App → API. Elle reste sur le serveur.</div></div>
+									<div id="fxGifMsg" class="fxGifMsg"></div>
+									<div id="fxGifGrid" class="fxGifGrid"></div>
+									<button type="button" class="btn btn-link btn-sm" id="fxGifMore" hidden>Voir plus</button>
+									<div class="fxGifCredit">Powered by GIPHY</div>
+								</div>
+							</div>
 							<label class="fxLbl">Son<span class="fxFile"><button type="button" class="btn btn-outline-secondary btn-sm" id="fxSoundPick">Choisir…</button><span id="fxSoundName" class="fxFileName"></span><button type="button" class="btn btn-link btn-sm" id="fxSoundClear" hidden>retirer</button></span></label>
 							<div class="fxTwo">
 								<label class="fxLbl">Animation<select id="fxAnimation" class="form-select form-select-sm"></select></label>

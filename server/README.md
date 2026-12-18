@@ -182,3 +182,11 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
 - mot de passe : plus de valeur par défaut (`quiz2024` était public). Sans `MANAGER_PASSWORD` ni mot de passe enregistré, un mot de passe aléatoire est généré **une fois** et affiché dans la console ; 8 caractères minimum.
 
 **En lancement autonome (`node server.js`)** le comportement historique est conservé pour ne pas casser un usage existant : routes et événements de gestion ouverts, CORS ouvert. **Ne pas exposer cette variante sur Internet** : la porte du gestionnaire ne masque que l'interface.
+
+## Recherche de GIF (GIPHY)
+
+Dans « Mes effets » → « 🔍 Chercher un GIF (GIPHY) » : recherche via le serveur (`GET /api/gif-search`), le GIF choisi est référencé par son lien https (chargé en direct depuis GIPHY, internet requis le soir J ; mention « Powered by GIPHY »).
+
+- **Clé** : à saisir dans l'app (lien « Clé GIPHY… », stockée dans la table `settings`, jamais renvoyée au navigateur : `GET/PUT /api/giphy-key`), ou via la variable `GIPHY_API_KEY` (prioritaire). Clé gratuite : developers.giphy.com.
+- `GIPHY_RATING` : `g` (défaut), `pg` ou `pg-13`. `GIPHY_API_BASE` : tests uniquement.
+- Réseau : le serveur doit joindre `api.giphy.com` ; les écrans, `*.giphy.com`.

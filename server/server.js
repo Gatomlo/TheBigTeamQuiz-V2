@@ -713,6 +713,59 @@ app.delete('/api/fx/:key', (req, res) => {
   res.json({ ok: true });
 });
 
+// ---- Recherche de GIF (GIPHY) : la cle reste cote serveur (GIPHY_API_KEY), le navigateur ne la voit jamais ----
+// GIPHY_RATING (g | pg | pg-13, defaut g) filtre le contenu ; GIPHY_API_BASE sert uniquement aux tests.
+// La cle vient de la variable d'environnement GIPHY_API_KEY, sinon de celle saisie dans l'app (table settings).
+function giphyKey() {
+  if (process.env.GIPHY_API_KEY) return process.env.GIPHY_API_KEY;
+  const row = getSettingStmt.get('giphy_api_key');
+  return row && row.value ? row.value : '';
+}
+app.get('/api/giphy-key', (req, res) => {
+  res.json({ configured: !!giphyKey(), source: process.env.GIPHY_API_KEY ? 'env' : (giphyKey() ? 'app' : null) });
+});
+app.put('/api/giphy-key', (req, res) => {
+  if (process.env.GIPHY_API_KEY) return res.status(409).json({ error: 'La clé est imposée par la variable GIPHY_API_KEY du serveur.', configured: true, source: 'env' });
+  const key = String((req.body && req.body.key) || '').trim();
+  if (key && !/^[A-Za-z0-9_-]{8,64}$/.test(key)) return res.status(400).json({ error: 'Clé invalide (lettres et chiffres uniquement).' });
+  setSettingStmt.run('giphy_api_key', key);
+  gifCache.clear();
+  res.json({ configured: !!key, source: key ? 'app' : null });
+});
+const gifCache = new Map(); // requete -> { at, data } (60 s) : evite de consommer le quota pour une meme recherche
+app.get('/api/gif-search', async (req, res) => {
+  const key = giphyKey();
+  if (!key) return res.json({ configured: false, results: [] });
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  const offset = Math.max(0, Math.min(500, parseInt(req.query.offset, 10) || 0));
+  const rating = ['g', 'pg', 'pg-13'].includes(process.env.GIPHY_RATING) ? process.env.GIPHY_RATING : 'g';
+  const base = (process.env.GIPHY_API_BASE || 'https://api.giphy.com').replace(/\/+$/, '');
+  const cacheKey = [q, offset, rating].join('|');
+  const hit = gifCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < 60000) return res.json(hit.data);
+  const params = new URLSearchParams({ api_key: key, limit: '24', offset: String(offset), rating });
+  if (q) { params.set('q', q); params.set('lang', 'fr'); }
+  try {
+    const r = await fetch(base + (q ? '/v1/gifs/search?' : '/v1/gifs/trending?') + params, { signal: AbortSignal.timeout(6000) });
+    if (!r.ok) return res.status(502).json({ configured: true, error: r.status === 429 ? 'Quota GIPHY atteint, réessayez plus tard.' : 'GIPHY a répondu une erreur (' + r.status + ').', results: [] });
+    const body = await r.json();
+    const okHost = (u) => { try { const h = new URL(u); return h.protocol === 'https:' && /(^|\.)giphy\.com$/.test(h.hostname); } catch (e) { return false; } };
+    const results = (Array.isArray(body.data) ? body.data : []).map((g) => {
+      const im = g.images || {};
+      const full = (im.downsized_large || im.downsized || im.original || {}).url;
+      const thumb = (im.fixed_height_small || im.fixed_height || {}).url || full;
+      return okHost(full) && okHost(thumb) ? { id: String(g.id || ''), title: String(g.title || '').slice(0, 80), url: full, preview: thumb } : null;
+    }).filter(Boolean);
+    const pg = body.pagination || {};
+    const data = { configured: true, results, next: (pg.offset || 0) + (pg.count || results.length) < (pg.total_count || 0) ? offset + 24 : null };
+    gifCache.set(cacheKey, { at: Date.now(), data });
+    if (gifCache.size > 100) gifCache.delete(gifCache.keys().next().value);
+    res.json(data);
+  } catch (e) {
+    res.status(502).json({ configured: true, error: 'GIPHY est injoignable (connexion internet ?).', results: [] });
+  }
+});
+
 // Aperçu du calcul des points d'une question fictive (formulaire des modes de l'Atelier).
 app.post('/api/modes/preview', (req, res) => {
   const b = req.body || {};

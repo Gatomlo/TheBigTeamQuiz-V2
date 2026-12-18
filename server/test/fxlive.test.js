@@ -148,3 +148,46 @@ test('export / import : regles et effets personnalises conserves', async () => {
   assert.deepEqual([sc.fx_rules.enabled, sc.fx_rules.phones, sc.fx_rules.rules[0].fx], [true, true, key]);
   assert.ok((await api('GET', '/api/fx')).library.some((e) => e.key === key));
 });
+
+test('recherche de GIF : non configuree, puis via un faux GIPHY (cle jamais exposee, filtre d\'hotes)', async () => {
+  delete process.env.GIPHY_API_KEY;
+  assert.deepEqual(await api('GET', '/api/gif-search?q=bravo').then((r) => [r.configured, r.results.length]), [false, 0]);
+  const seen = [];
+  const fake = http.createServer((req, res) => {
+    seen.push(req.url);
+    if (/boom/.test(req.url)) { res.statusCode = 500; return res.end('{}'); }
+    const g = (id, host) => ({ id, title: 'GIF ' + id, images: { downsized_large: { url: `https://${host}/media/${id}/giphy.gif?cid=x` }, fixed_height_small: { url: `https://${host}/media/${id}/100.gif` } } });
+    res.setHeader('content-type', 'application/json');
+    res.end(JSON.stringify({ data: [g('a1', 'media1.giphy.com'), g('b2', 'evil.example.com')], pagination: { total_count: 100, count: 2, offset: 0 } }));
+  });
+  await new Promise((r) => fake.listen(0, '127.0.0.1', r));
+  process.env.GIPHY_API_KEY = 'secret-key';
+  process.env.GIPHY_API_BASE = `http://127.0.0.1:${fake.address().port}`;
+  try {
+    const r = await api('GET', '/api/gif-search?q=bravo%20les%20amis');
+    assert.equal(r.configured, true);
+    assert.deepEqual(r.results.map((x) => x.id), ['a1'], 'hotes non GIPHY ecartes');
+    assert.equal(r.next, 24);
+    assert.ok(!JSON.stringify(r).includes('secret-key'), 'la cle ne sort jamais du serveur');
+    assert.match(seen[0], /\/v1\/gifs\/search\?.*rating=g.*q=bravo\+les\+amis/);
+    await api('GET', '/api/gif-search');
+    assert.match(seen[1], /\/v1\/gifs\/trending/);
+    const bad = await api('GET', '/api/gif-search?q=boom');
+    assert.equal(bad._status, 502);
+    assert.match(bad.error, /GIPHY/);
+  } finally { delete process.env.GIPHY_API_KEY; delete process.env.GIPHY_API_BASE; fake.close(); }
+});
+
+test('cle GIPHY saisie dans l\'app : statut sans jamais renvoyer la cle, effacement', async () => {
+  delete process.env.GIPHY_API_KEY;
+  assert.equal((await api('GET', '/api/giphy-key')).configured, false);
+  const put = await api('PUT', '/api/giphy-key', { key: '  abc123DEF  ' });
+  assert.equal(put.configured, true);
+  assert.equal(put.source, 'app');
+  assert.ok(!JSON.stringify(put).includes('abc123'));
+  assert.equal((await api('GET', '/api/gif-search?q=x')).configured, true);
+  const bad = await api('PUT', '/api/giphy-key', { key: 'a b<c>' });
+  assert.equal(bad._status, 400);
+  const del = await api('PUT', '/api/giphy-key', { key: '' });
+  assert.equal(del.configured, false);
+});

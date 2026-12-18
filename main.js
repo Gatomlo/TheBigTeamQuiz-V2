@@ -3851,6 +3851,57 @@ $('#fxDelete').on('click', function(){
   atApi('DELETE', '/api/fx/' + fxEditKey).then(function(){ return loadFxCatalog(); }).then(function(){ fxFillForm(null); renderFxLibList(); });
 });
 
+// ---- Recherche de GIF (GIPHY, via le serveur : la cle n'est jamais dans la page) ----
+var fxGifOffset = 0, fxGifQuery = '';
+function fxGifLoad(reset){
+  if(reset){ fxGifOffset = 0; $('#fxGifGrid').empty(); }
+  fxGifQuery = $('#fxGifQuery').val().trim();
+  $('#fxGifMsg').text('Recherche…'); $('#fxGifMore').prop('hidden', true);
+  fetch(BUZZ_SERVER_URL + '/api/gif-search?q=' + encodeURIComponent(fxGifQuery) + '&offset=' + fxGifOffset).then(function(r){ return r.json(); }).then(function(d){
+    if(d.configured === false){ $('#fxGifMsg').text('La recherche de GIF n\'est pas activée : saisissez votre clé GIPHY (« Clé GIPHY… » ci-dessus).'); $('#fxGifKeyForm').prop('hidden', false); return; }
+    if(d.error){ $('#fxGifMsg').text(d.error); return; }
+    $('#fxGifMsg').text(d.results.length || fxGifOffset ? (fxGifQuery ? '' : 'Tendances du moment :') : 'Aucun résultat.');
+    d.results.forEach(function(g){
+      $('#fxGifGrid').append($('<img class="fxGifThumb" loading="lazy">').attr({ src: g.preview, alt: g.title, title: g.title }).data('gif', g));
+    });
+    fxGifOffset = d.next || 0; $('#fxGifMore').prop('hidden', !d.next);
+  }).catch(function(){ $('#fxGifMsg').text('Recherche impossible.'); });
+}
+function fxGifKeyRefresh(){
+  fetch(BUZZ_SERVER_URL + '/api/giphy-key').then(function(r){ return r.json(); }).then(function(d){
+    $('#fxGifKeyState').text(d.configured ? '✓ Clé enregistrée' + (d.source === 'env' ? ' (serveur)' : '') : '⚠ Aucune clé');
+    $('#fxGifKeyClear').prop('hidden', !d.configured || d.source === 'env');
+  }).catch(function(){});
+}
+$('#fxGifKeyEdit').on('click', function(){ $('#fxGifKeyForm').prop('hidden', function(i, v){ return !v; }); });
+$('#fxGifKeySave, #fxGifKeyClear').on('click', function(){
+  var clear = this.id === 'fxGifKeyClear', key = clear ? '' : $('#fxGifKeyInput').val().trim();
+  if(!clear && !key){ $('#fxGifKeyInput').trigger('focus'); return; }
+  fetch(BUZZ_SERVER_URL + '/api/giphy-key', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key }) })
+    .then(function(r){ return r.json(); }).then(function(d){
+      if(d.error){ showToast(d.error, 'error'); return; }
+      $('#fxGifKeyInput').val(''); $('#fxGifKeyForm').prop('hidden', true); fxGifKeyRefresh();
+      showToast(clear ? 'Clé GIPHY supprimée.' : 'Clé GIPHY enregistrée.', 'success');
+      if(!clear && !$('#fxGifPanel').prop('hidden')) fxGifLoad(true);
+    }).catch(function(){ showToast('Enregistrement impossible.', 'error'); });
+});
+$('#fxGifToggle').on('click', function(){
+  fxGifKeyRefresh();
+  var open = $('#fxGifPanel').prop('hidden');
+  $('#fxGifPanel').prop('hidden', !open);
+  if(open && !$('#fxGifGrid').children().length) fxGifLoad(true);
+});
+$('#fxGifSearch').on('click', function(){ fxGifLoad(true); });
+$('#fxGifQuery').on('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); fxGifLoad(true); } });
+$('#fxGifMore').on('click', function(){ fxGifLoad(false); });
+$(document).on('click', '#fxGifGrid .fxGifThumb', function(){
+  var g = $(this).data('gif'); if(!g) return;
+  fxForm.media = g.url; fxRefreshFiles();
+  if(!$('#fxName').val().trim() && g.title) $('#fxName').val(g.title.replace(/\s*GIF.*$/i, '').trim().slice(0, 60));
+  $('#fxGifGrid .fxGifThumb').removeClass('picked'); $(this).addClass('picked');
+  showToast('GIF choisi : pensez à enregistrer l\'effet.', 'success');
+});
+
 // ---- Regles automatiques d'un scenario (Atelier) ----
 function fxRuleRowHtml(r){
   var events = fxCatalog.events.map(function(e){ return '<option value="' + e.id + '">' + escapeHtml(e.label) + '</option>'; }).join('');
