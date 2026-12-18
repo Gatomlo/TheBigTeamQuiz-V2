@@ -341,3 +341,10 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .betRow { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .betRow label { font-weight: 700; }
 .bigBet { border-color: var(--bad) !important; box-shadow: 0 0 0 2px var(--bad); }
+
+/* ---- Accessibilite : texte plus grand, contraste renforce ---- */
+body.a11yPhone { font-size: 1.15em; }
+body.a11yPhone .muted, body.a11yPhone small { color: inherit; opacity: 1; }
+body.a11yPhone button, body.a11yPhone .choiceButton { border-width: 2px; }
+body.a11yPhone input, body.a11yPhone select { border: 2px solid #000; }
+@media (prefers-color-scheme: dark) { body.a11yPhone input, body.a11yPhone select { border-color: #fff; } }

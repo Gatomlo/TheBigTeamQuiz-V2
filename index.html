@@ -59,6 +59,11 @@
         } catch(e){}
       }
     </script>
+    <div id="resumeBanner" class="resumeBanner" hidden>
+      <span id="resumeText"></span>
+      <button id="resumeGameButton" type="button" class="btn btn-warning btn-sm">↩ Reprendre la partie</button>
+      <button id="resumeDiscardButton" type="button" class="btn btn-outline-light btn-sm">Ignorer</button>
+    </div>
     <div id="rehearsalBanner" class="rehearsalBanner" hidden>🎬 MODE RÉPÉTITION — cette partie ne sera pas enregistrée dans l'historique</div>
     <div id="toastContainer" class="toastContainer"></div>
     <div id="displayAudioUnlockOverlay" class="displayAudioUnlockOverlay" hidden>
@@ -232,6 +237,7 @@
                 <div id="questionBuzzStatus" class="questionBuzzStatus" hidden></div>
                 <div id="modePanel" class="modePanel" hidden>
                   <div class="modeHead"><span id="modeLabel"></span><span id="modeCountdown" class="modeCountdown"></span></div>
+                  <div id="modeRules" class="modeRules"></div>
                   <div id="modeAnnounce" class="modeAnnounce" hidden>
                     <div class="modeTeaser">📣 <span id="modeTeaserText"></span></div>
                     <div class="modeHelp" id="modeAnnounceHelp">Jokers et paris : les équipes décident sur leur téléphone.</div>
@@ -578,6 +584,15 @@
                     <div class="atHelp">Une question par morceau ; la réponse (artiste — titre) est pour l'animateur uniquement.</div>
                   </div>
                   <button id="duplicateEpreuveButton" type="button" class="atBtn">Dupliquer l'épreuve sélectionnée</button>
+                  <div class="atXfer">
+                    <div class="atMini">Échanger avec une autre plateforme</div>
+                    <button id="atExportEpreuveButton" type="button" class="atBtn">⬇ Exporter l'épreuve sélectionnée</button>
+                    <button id="atExportAllButton" type="button" class="atBtn">⬇ Tout exporter (épreuves + scénarios)</button>
+                    <button id="atImportButton" type="button" class="atBtn">⬆ Importer une archive (.zip / .json)</button>
+                    <label class="atCheck"><input type="checkbox" id="atImportCopy"> Créer aussi les doublons (sous un autre nom)</label>
+                    <input type="file" id="atImportFile" accept=".zip,.json,application/zip,application/json" hidden>
+                    <div class="atHelp">Archive = <code>quiz.json</code> + dossier <code>medias/</code>. Un scénario importé crée les épreuves qui manquent.</div>
+                  </div>
                 </div>
               </aside>
 
@@ -698,6 +713,8 @@
                   <div class="atRow">
                     <button id="newScenarioButton" type="button" class="atBtn atSm">+ Nouveau</button>
                     <button id="atScDuplicate" type="button" class="atBtn atSm">Dupliquer</button>
+                    <button id="atScExport" type="button" class="atBtn atSm" title="Exporter ce scénario et ses épreuves">⬇ Exporter</button>
+                    <button id="atScImport" type="button" class="atBtn atSm" title="Importer une archive (.zip / .json)">⬆ Importer</button>
                     <button id="atScLaunch" type="button" class="atBtn atPri atSm">Lancer</button>
                   </div>
                 </header>
@@ -721,6 +738,19 @@
                   <div><b id="atSumPts">0</b><span>pts max</span></div>
                 </div>
                 <ul class="atCheckList" id="atScCheck"></ul>
+
+                <details class="atDetails" id="atScSimBox">
+                  <summary>🎬 Répétition générale</summary>
+                  <div class="atDBody">
+                    <div class="atHelp">Fait jouer des équipes fictives (de la plus forte à la plus faible) pour estimer les scores, l'équilibre et repérer les réglages déséquilibrés. Estimation, pas le vrai jeu.</div>
+                    <div class="atTwo">
+                      <div><label class="atLbl" for="atScSimTeams">Équipes</label>
+                        <select id="atScSimTeams" class="form-select form-select-sm"><option>3</option><option>4</option><option selected>5</option><option>6</option><option>8</option><option>10</option></select></div>
+                      <div style="align-self:end"><button id="atScSimRun" type="button" class="atBtn atPri atSm">Simuler</button></div>
+                    </div>
+                    <div id="atScSimResult" class="atSimRes" aria-live="polite"></div>
+                  </div>
+                </details>
 
                 <details class="atDetails" open>
                   <summary>Vote entre les épreuves</summary>

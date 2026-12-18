@@ -1877,3 +1877,34 @@ body.mode-display .modePanel .modeTeaser, body.mode-display .modePanel .modeHelp
 #atelierModal .atPreview.atPhone .atPvQ{ font-size:22px; }
 .displayScoreboardRow.recapRow span{ font-weight:600; }
 .displayScoreboardRow.recapTop{ font-size:1.25em; font-weight:800; }
+
+/* ---- Regles en clair, reprise, simulateur, import/export, effets du projecteur, accessibilite ---- */
+.modeRules{ font-size:.82em; opacity:.85; margin:2px 0 6px; line-height:1.35; }
+body.mode-display .modeRules{ font-size:1em; }
+.resumeBanner{ background:#E0701F; color:#fff; padding:8px 12px; display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap; font-weight:700; }
+.resumeBanner[hidden]{ display:none; }
+#modePanel.fxReveal{ animation:fxReveal 1.4s ease-out; }
+#modePanel.fxWin{ animation:fxWin 1.4s ease-out; }
+#modePanel.fxLose{ animation:fxLose 1.2s ease-out; }
+@keyframes fxReveal{ 0%{ box-shadow:0 0 0 0 rgba(255,147,79,.9); transform:scale(1.04);} 100%{ box-shadow:0 0 0 40px rgba(255,147,79,0); transform:scale(1);} }
+@keyframes fxWin{ 0%{ box-shadow:0 0 0 0 rgba(75,150,125,.95); transform:scale(1.06);} 100%{ box-shadow:0 0 0 50px rgba(75,150,125,0); transform:scale(1);} }
+@keyframes fxLose{ 0%,100%{ transform:translateX(0);} 15%{ transform:translateX(-10px);} 35%{ transform:translateX(10px);} 55%{ transform:translateX(-7px);} 75%{ transform:translateX(5px);} }
+@media (prefers-reduced-motion: reduce){ #modePanel.fxReveal, #modePanel.fxWin, #modePanel.fxLose{ animation:none; } }
+body.a11yDisplay{ font-size:1.25em; }
+body.a11yDisplay .displayTeamChip, body.a11yDisplay .displayScoreboardRow, body.a11yDisplay .questionText, body.a11yDisplay .modePanel{ font-size:1.25em; }
+body.a11yDisplay.mode-display{ background:#000; color:#fff; }
+body.a11yDisplay .displayTeamChip{ border:2px solid #fff; }
+#atelierModal .atXfer{ display:flex; flex-direction:column; gap:6px; margin-top:6px; padding-top:10px; border-top:1px dashed var(--line); }
+#atelierModal .atXfer code{ font-size:.9em; }
+#atelierModal .atModeSim{ margin-top:8px; border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+#atelierModal .atModeSim summary{ cursor:pointer; font-weight:700; }
+#atelierModal .atSimTable{ width:100%; font-size:12px; border-collapse:collapse; margin-top:6px; }
+#atelierModal .atSimTable th{ text-align:left; font-weight:700; color:var(--muted); padding:2px 3px; }
+#atelierModal .atSimTable td{ padding:2px 3px; vertical-align:middle; }
+#atelierModal .atSimTable input:not([type=checkbox]), #atelierModal .atSimTable select{ width:100%; min-width:44px; max-width:90px; font-size:12px; padding:2px 4px; border:1px solid var(--line); border-radius:6px; background:var(--surface-2); color:var(--fg); }
+#atelierModal .atSimOut small{ display:block; color:var(--muted); }
+#atelierModal .simUp{ color:#2e7d5b; } #atelierModal .simDown{ color:#a4302a; }
+#atelierModal .atRulesLine{ font-size:12px; color:var(--muted); margin-top:6px; }
+#atelierModal .atSimRes{ margin-top:8px; font-size:13px; }
+#atelierModal .atSimWarn{ padding-left:16px; color:#a4302a; } #atelierModal .atSimOk{ color:#2e7d5b; font-weight:700; }
+#atelierModal .atSimEps{ padding-left:16px; font-size:12px; }

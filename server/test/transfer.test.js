@@ -1,0 +1,94 @@
+'use strict';
+// Export / import d'epreuves et de scenarios (archive ZIP : quiz.json + medias/).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiz-transfer-'));
+process.env.QUIZ_DATA_DIR = dir;
+process.env.MANAGER_PASSWORD = 'test-password';
+const app = require('../server');
+const { createZip, readZip } = require('../archive');
+const uploads = path.join(__dirname, '..', 'public', 'uploads');
+const uploadsBefore = new Set(fs.existsSync(uploads) ? fs.readdirSync(uploads) : []);
+let srv, base;
+const api = (method, url, body) => fetch(base + url, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }).then((r) => r.json());
+const importRaw = (buf, query) => fetch(base + '/api/import' + (query || ''), { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: buf }).then((r) => r.json());
+
+test.before(async () => {
+  srv = http.createServer(app);
+  app.attachToServer(srv);
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${srv.address().port}`;
+});
+test.after(() => { srv.close(); fs.readdirSync(uploads).filter((f) => !uploadsBefore.has(f)).forEach((f) => fs.unlinkSync(path.join(uploads, f))); fs.rmSync(dir, { recursive: true, force: true }); setImmediate(() => process.exit(0)); });
+
+test('archive ZIP : aller-retour', () => {
+  const z = createZip([{ name: 'a.json', data: Buffer.from('{"x":1}'.repeat(100)) }, { name: 'medias/é.png', data: Buffer.from([1, 2, 3]), store: true }]);
+  const m = readZip(z);
+  assert.deepEqual([...m.keys()], ['a.json', 'medias/é.png']);
+  assert.deepEqual([...m.get('medias/é.png').read()], [1, 2, 3]);
+  assert.throws(() => readZip(Buffer.from('pas un zip')));
+});
+
+test('export puis import : epreuves manquantes creees, medias copies, doublons reutilises', async () => {
+  const img = await fetch(base + '/api/upload', { method: 'POST', body: (() => { const f = new FormData(); f.append('file', new Blob([Buffer.from('PNGDATA')]), 'photo.png'); return f; })() }).then((r) => r.json());
+  assert.match(img.url, /^\/uploads\//);
+  const { id: epId } = await api('POST', '/api/epreuves', { name: 'Cine', response_type: 'qcm', default_points: 7, mode_settings: { mode: 'allfriends', joker: { enabled: true } } });
+  await api('POST', `/api/epreuves/${epId}/questions`, { text: 'Q1', images: [img.url, 'https://exemple.test/x.jpg'], qcm_options: ['a', 'b'], qcm_correct_index: 1, teaser: 'Films' });
+  const { id: scId } = await api('POST', '/api/scenarios', { name: 'Soiree', epreuves: [{ epreuve_id: epId, mode_override: { mode: 'ranking' }, default_points_override: 9 }] });
+
+  const res = await fetch(base + `/api/export?scenarios=${scId}`);
+  assert.equal(res.headers.get('content-type'), 'application/zip');
+  const zip = Buffer.from(await res.arrayBuffer());
+  const files = readZip(zip);
+  const doc = JSON.parse(files.get('quiz.json').read().toString());
+  assert.equal(doc.epreuves.length, 1);
+  assert.equal(doc.scenarios[0].epreuves[0].name, 'Cine');
+  const mediaNames = [...files.keys()].filter((k) => k.startsWith('medias/'));
+  assert.equal(mediaNames.length, 1);
+  assert.equal(doc.epreuves[0].questions[0].images[0], mediaNames[0]);
+  assert.equal(doc.epreuves[0].questions[0].images[1], 'https://exemple.test/x.jpg', 'lien externe conserve');
+
+  // simulation : rien n'est ecrit
+  const before = (await api('GET', '/api/epreuves')).length;
+  const dry = await importRaw(zip, '?dry=1&conflict=copy');
+  assert.equal(dry.scenarios.created[0], 'Soiree (2)');
+  assert.equal((await api('GET', '/api/epreuves')).length, before);
+
+  // import tel quel : tout existe deja -> epreuve reutilisee, scenario ignore
+  const same = await importRaw(zip);
+  assert.deepEqual([same.epreuves.reused, same.epreuves.created, same.scenarios.skipped], [['Cine'], [], ['Soiree']]);
+
+  // on supprime tout puis on reimporte : tout est recree, media recopie
+  await api('DELETE', `/api/scenarios/${scId}`);
+  await api('DELETE', `/api/epreuves/${epId}`);
+  const rep = await importRaw(zip);
+  assert.deepEqual([rep.epreuves.created, rep.scenarios.created, rep.medias], [['Cine'], ['Soiree'], 1]);
+  const ep = (await api('GET', '/api/epreuves')).find((e) => e.name === 'Cine');
+  assert.equal(ep.default_points, 7);
+  assert.equal(ep.mode_settings.joker.enabled, true);
+  const q = ep.questions[0];
+  assert.equal(q.teaser, 'Films');
+  assert.match(q.images[0], /^\/uploads\/.+\.png$/);
+  assert.notEqual(q.images[0], img.url);
+  assert.equal(fs.readFileSync(path.join(__dirname, '..', 'public', q.images[0])).toString(), 'PNGDATA');
+  const sc = (await api('GET', '/api/scenarios')).find((s) => s.name === 'Soiree');
+  assert.deepEqual([sc.epreuves[0].mode_override, sc.epreuves[0].default_points_override], [{ mode: 'ranking' }, 9]);
+});
+
+test('import d\'un JSON seul, avertissements et refus des fichiers invalides', async () => {
+  const doc = { format: 'thebigteamquiz', version: 1, epreuves: [{ name: 'Seule', response_type: 'direct', questions: [{ text: 'Q', images: ['medias/absent.png'] }] }], scenarios: [{ name: 'S2', epreuves: [{ name: 'Seule' }, { name: 'Fantome' }] }] };
+  const r = await importRaw(Buffer.from(JSON.stringify(doc)));
+  assert.deepEqual(r.epreuves.created, ['Seule']);
+  assert.equal(r.scenarios.created[0], 'S2');
+  assert.ok(r.warnings.some((w) => /absent\.png/.test(w)));
+  assert.ok(r.warnings.some((w) => /Fantome/.test(w)));
+  const bad = await importRaw(Buffer.from('{"format":"autre"}'));
+  assert.ok(bad.error);
+  const bad2 = await importRaw(Buffer.from('pas du json'));
+  assert.ok(bad2.error);
+});

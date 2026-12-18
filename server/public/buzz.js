@@ -312,7 +312,7 @@ function renderJoinList(){
     btn.type = 'button';
     btn.className = 'teamChoiceButton';
     const score = (teamScores && teamScores[team]) || 0;
-    btn.innerHTML = team + ' <span class="teamChoiceScore">(' + score + ' pts)</span>';
+    btn.innerHTML = team + (latestState.scoresHidden ? '' : ' <span class="teamChoiceScore">(' + score + ' pts)</span>');
     btn.addEventListener('click', () => chooseTeam(team));
     teamListEl.appendChild(btn);
   });
@@ -323,6 +323,10 @@ function renderScoreboard(){
   const rows = teams.map((name) => ({ name, score: (teamScores && teamScores[name]) || 0 }));
   rows.sort((a, b) => b.score - a.score);
   scoreboardList.innerHTML = '';
+  if (latestState.scoresHidden) {
+    scoreboardList.innerHTML = '<p class="muted">🔒 Scores masqués jusqu\'au bilan de l\'épreuve.</p>';
+    return;
+  }
   if (!rows.length) {
     scoreboardList.innerHTML = '<p class="muted">Aucune equipe.</p>';
     return;
@@ -376,7 +380,9 @@ function render() {
   teamPicker.hidden = true;
   buzzScreen.hidden = false;
   currentTeamLabel.textContent = myTeam;
-  scoreButton.textContent = ((teamScores && teamScores[myTeam]) || 0) + ' points · voir le classement';
+  scoreButton.textContent = latestState.scoresHidden
+    ? '🔒 Scores masqués · suspense !'
+    : ((teamScores && teamScores[myTeam]) || 0) + ' points · voir le classement';
   if (!scoreboardOverlay.hidden) renderScoreboard();
 
   if (renderVoteBlock()) {
@@ -650,7 +656,9 @@ function renderAnnounceBlock(game, mode) {
     ? (decisionJokerOn ? '🃏 Joker activé (x' + s.joker.multiplier + ') — toucher pour annuler' : '🃏 Jouer mon joker (x' + s.joker.multiplier + ' les points)')
     : '🃏 Plus de joker disponible';
   betRow.hidden = !s.bet.enabled || out;
-  if (!isBigBet(parseInt(betInput.value, 10) || 0)) betHint.textContent = score > 0
+  if (!isBigBet(parseInt(betInput.value, 10) || 0)) betHint.textContent = latestState.scoresHidden
+    ? 'Scores masqués : misez librement (minimum 1 point), doublée si vous avez juste, perdue sinon. 0 = pas de pari.'
+    : score > 0
     ? 'Mise libre de 1 à ' + score + ' points : doublée si vous avez juste, perdue sinon. 0 = pas de pari.'
     : "Vous n'avez pas encore de points : mise gratuite de 1 point possible.";
   confirmDecisionButton.hidden = out;
@@ -662,7 +670,7 @@ function renderAnnounceBlock(game, mode) {
 jokerButton.addEventListener('click', () => { decisionJokerOn = !decisionJokerOn; decisionSent = false; render(); });
 // Garde-fou : une grosse mise (plus de la moitie du score) est signalee, puis demande confirmation.
 function myScore() { return (latestState.teamScores && latestState.teamScores[myTeam]) || 0; }
-function isBigBet(stake) { return stake >= 3 && stake > myScore() / 2; }
+function isBigBet(stake) { return !latestState.scoresHidden && stake >= 3 && stake > myScore() / 2; }
 betInput.addEventListener('input', () => {
   decisionSent = false;
   const stake = parseInt(betInput.value, 10) || 0;
@@ -827,3 +835,13 @@ autoFullscreenInput.addEventListener('change', () => {
     exitFullscreen();
   }
 });
+
+// ---- Accessibilite : texte plus grand et contraste renforce (reglage local) ----
+(function () {
+  const input = document.getElementById('a11yInput');
+  const apply = () => document.body.classList.toggle('a11yPhone', localStorage.getItem('a11yPhone') === '1');
+  apply();
+  if (!input) return;
+  input.checked = localStorage.getItem('a11yPhone') === '1';
+  input.addEventListener('change', () => { localStorage.setItem('a11yPhone', input.checked ? '1' : '0'); apply(); });
+})();

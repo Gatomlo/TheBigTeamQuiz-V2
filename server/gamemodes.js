@@ -44,6 +44,9 @@ function normalizeModeSettings(raw, responseType) {
     penalty: toInt(src.penalty, 0, 1000, 5),               // bestwins : points perdus par mauvaise reponse
     decisionSeconds: toInt(src.decisionSeconds, 0, 300, 20), // joker/pari : duree de la phase de decision (0 = l'animateur revele a la main)
     revealWhenAllDecided: src.revealWhenAllDecided === undefined ? true : !!src.revealWhenAllDecided, // joker/pari : revele des que toutes les equipes ont choisi
+    capPerQuestion: toInt(src.capPerQuestion, 0, 10000, 0), // plafond de gain par question et par equipe (0 = aucun)
+    capPerEpreuve: toInt(src.capPerEpreuve, 0, 100000, 0),  // plafond de gain cumule sur l'epreuve (hors paris, 0 = aucun)
+    hideScores: !!src.hideScores,                           // scores caches aux equipes et au display pendant l'epreuve
     rank1: toInt(src.rank1, 0, 1000, 10),                  // ranking
     rank2: toInt(src.rank2, 0, 1000, 6),
     rankOthers: toInt(src.rankOthers, 0, 1000, 3),
@@ -164,7 +167,9 @@ function computeGain(s, ctx) {
   const joker = (s.joker.enabled && ctx.jokerPlayed) ? s.joker.multiplier : 1;
   const chain = chainMultiplier(s, ctx.streak);
   const catchup = ctx.catchupMult || 1;
-  return { points: Math.round(base * joker * chain * catchup), base, joker, chain, catchup };
+  let points = Math.round(base * joker * chain * catchup);
+  if (s.capPerQuestion > 0) points = Math.min(points, s.capPerQuestion);
+  return { points, base, joker, chain, catchup };
 }
 
 module.exports = {

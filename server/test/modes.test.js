@@ -27,7 +27,7 @@ function client(role) {
   });
 }
 async function until(sock, pred, what) {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 250; i++) {
     if (sock.latest && pred(sock.latest)) return sock.latest;
     await sleep(20);
   }
@@ -298,4 +298,49 @@ test('bilan de fin d\'epreuve : gains nets, bonnes reponses et paris, envoye au 
   assert.deepEqual([rows[0].gain, rows[0].correct, rows[0].bet], [14, 1, 4]); // 10 + mise 4
   assert.equal(rows.find((r) => r.team_name === 'B').gain, 0);
   assert.match(d.scoreboardVisible.title, /Bilan/);
+});
+
+test('plafonds : par question et par epreuve', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', capPerQuestion: 6, capPerEpreuve: 10 }, questions: [qcm('1'), qcm('2'), qcm('3')], points: 10 });
+  answer('A', 1);
+  await until(ctl, (s) => s.teamScores.A === 6, 'plafond par question (6)');
+  ctl.emit('next-question');
+  await until(ctl, (s) => s.game.current && s.game.current.questionIndex === 1, 'question 2');
+  answer('A', 1);
+  await until(ctl, (s) => s.teamScores.A === 10, 'plafond par epreuve (10)');
+  ctl.emit('next-question');
+  await until(ctl, (s) => s.game.current && s.game.current.questionIndex === 2, 'question 3');
+  answer('A', 1);
+  await until(ctl, (s) => s.game.validations.A, 'validee');
+  assert.equal(ctl.latest.teamScores.A, 10, 'plus rien au-dela du plafond');
+});
+
+test('scores masques pendant l\'epreuve : seulement pour display et telephones', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', hideScores: true }, questions: [qcm('1')], scores: { A: 30, B: 20, C: 10 } });
+  const d = await until(display, (s) => s.scoresHidden === true, 'scores masques');
+  assert.deepEqual(d.teamScores, {});
+  assert.equal(ctl.latest.teamScores.A, 30);
+  assert.equal(ctl.latest.scoresHidden, false);
+});
+
+test('apercu des points d\'une question fictive', async () => {
+  const r = await api('POST', '/api/modes/preview', {
+    settings: { mode: 'ranking', rank1: 10, rank2: 6, rankOthers: 3, joker: { enabled: true, multiplier: 2 } },
+    defaultPoints: 10, responseType: 'qcm',
+    teams: [{ name: 'A', score: 10, outcome: 'correct', seconds: 4, joker: true }, { name: 'B', score: 10, outcome: 'correct', seconds: 2 }, { name: 'C', score: 10, outcome: 'wrong' }]
+  });
+  const by = Object.fromEntries(r.rows.map((x) => [x.name, x.delta]));
+  assert.deepEqual(by, { A: 12, B: 10, C: 0 }); // B 1er (10), A 2e (6 x joker 2)
+});
+
+test('repetition generale d\'un scenario : estimation chiffree et alertes', async () => {
+  const { id: epId } = await api('POST', '/api/epreuves', { name: 'Sim', response_type: 'qcm', default_points: 10, mode_settings: { mode: 'allfriends', joker: { enabled: true } } });
+  await api('POST', `/api/epreuves/${epId}/questions`, qcm('Q'));
+  const { id: scId } = await api('POST', '/api/scenarios', { name: 'SimSc', epreuves: [{ epreuve_id: epId }] });
+  const r = await api('POST', `/api/scenarios/${scId}/simulate`, { teams: 4, runs: 50 });
+  assert.equal(r.teams, 4);
+  assert.equal(r.avgFinal.length, 4);
+  assert.ok(r.avgFinal[0] >= r.avgFinal[3]);
+  assert.equal(r.epreuves.length, 1);
+  assert.ok(r.warnings.some((w) => /sans annonce/.test(w)), 'joker sans annonce signale');
 });

@@ -6,6 +6,8 @@ const http = require('http');
 const multer = require('multer');
 const playlist = require('./playlist');
 const gm = require('./gamemodes');
+const sim = require('./simulate');
+const transferFactory = require('./transfer');
 const gatewayBridge = require('./gateway-bridge');
 const { Server } = require('socket.io');
 const { DatabaseSync } = require('node:sqlite'); // module natif Node (>= 22.5), zero dependance npm
@@ -146,6 +148,7 @@ function ensureColumn(table, column, definition) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
   }
 }
+db.exec('CREATE TABLE IF NOT EXISTS game_snapshot (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL, saved_at INTEGER NOT NULL)'); // instantane de la partie en cours (reprise apres coupure)
 ensureColumn('epreuves', 'timer_enabled', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('epreuves', 'timer_seconds', 'INTEGER NOT NULL DEFAULT 30');
 ensureColumn('epreuves', 'host_note', 'TEXT');
@@ -504,6 +507,28 @@ app.post('/api/upload', (req, res, next) => upload.single('file')(req, res, (err
   res.json({ url: '/uploads/' + req.file.filename });
 });
 
+// ---- Export / import d'epreuves et de scenarios (archive ZIP : quiz.json + medias/) ----
+const transfer = transferFactory.create({
+  db, gm, uploadsDir, frontRoot: path.join(__dirname, '..'), normalizeVoteSettings, normalizeMedia, uploadExt: UPLOAD_EXT
+});
+// GET /api/export?epreuves=1,2&scenarios=3  (sans parametre : tout) -> archive .zip
+app.get('/api/export', (req, res) => {
+  const ids = (v) => String(v || '').split(',').map(Number).filter((n) => n > 0);
+  const sel = (req.query.epreuves || req.query.scenarios) ? { epreuves: ids(req.query.epreuves), scenarios: ids(req.query.scenarios) } : { all: true };
+  try {
+    const { zip, counts } = transfer.buildExport(sel);
+    res.set({ 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="quiz-export.zip"', 'X-Export-Counts': JSON.stringify(counts) });
+    res.send(zip);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+// POST /api/import?dry=1&conflict=skip|copy : corps = archive .zip (ou .json) brut. dry=1 : simulation, rien n'est ecrit.
+app.post('/api/import', express.raw({ type: () => true, limit: '600mb' }), (req, res) => {
+  if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Aucun fichier recu' });
+  try {
+    res.json(transfer.runImport(req.body, { dry: req.query.dry === '1', conflict: req.query.conflict === 'copy' ? 'copy' : 'skip' }));
+  } catch (e) { res.status(400).json({ error: e.message || 'Import impossible' }); }
+});
+
 // Mot de passe unique pour l'ecran gestionnaire (pas de comptes individuels :
 // un seul secret partage, adapte a un usage ponctuel/soiree - voir
 // server/README.md). A definir via la variable d'environnement
@@ -596,13 +621,41 @@ if (!MANAGER_PASSWORD && !getSettingStmt.get('manager_password_hash')) {
   console.log('========================================================');
 }
 
+// Jeton animateur : secret aleatoire conserve en base ; la connexion reussie (/api/login) renvoie le jeton, que l'ecran
+// gestionnaire presente sur sa socket ('auth-control'). Avec STRICT_CONTROL=1, hors passerelle, les evenements de
+// pilotage Socket.IO exigent ce jeton (sinon n'importe quel telephone pourrait les emettre depuis sa console).
+function controlToken() {
+  let row = getSettingStmt.get('control_token_secret');
+  if (!row || !row.value) { setSettingStmt.run('control_token_secret', crypto.randomBytes(32).toString('hex')); row = getSettingStmt.get('control_token_secret'); }
+  return crypto.createHmac('sha256', row.value).update('control').digest('hex');
+}
+function validControlToken(t) {
+  if (typeof t !== 'string' || t.length !== 64) return false;
+  const expected = controlToken();
+  return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(expected));
+}
+const STRICT_CONTROL = process.env.STRICT_CONTROL === '1';
+
+// Aperçu du calcul des points d'une question fictive (formulaire des modes de l'Atelier).
+app.post('/api/modes/preview', (req, res) => {
+  const b = req.body || {};
+  res.json(sim.previewQuestion(b.settings, b));
+});
+// Répétition générale d'un scénario : estimation des points avec des équipes fictives.
+app.post('/api/scenarios/:id/simulate', (req, res) => {
+  const scenario = loadScenarioIntoMemory(Number(req.params.id));
+  if (!scenario) return res.status(404).json({ error: 'not found' });
+  const b = req.body || {};
+  res.json(Object.assign({ scenarioName: scenario.name }, sim.simulateScenario(scenario, { teams: b.teams, runs: b.runs })));
+});
+
 app.post('/api/login', (req, res) => {
   if (isLoginLocked(req.ip)) {
     return res.status(429).json({ ok: false, error: 'locked', retryAfterSeconds: lockoutSecondsLeft(req.ip) });
   }
   if (checkManagerPassword((req.body || {}).password)) {
     loginAttemptsByIp.delete(req.ip);
-    return res.json({ ok: true });
+    return res.json({ ok: true, token: controlToken() });
   }
   recordFailedLoginAttempt(req.ip);
   res.status(401).json({ ok: false });
@@ -1139,6 +1192,10 @@ function scoreCorrect(team, info, opts) {
       game.mode.betNet[team] = (game.mode.betNet[team] || 0) - lost;
     }
   }
+  if (gain && s.capPerEpreuve > 0) { // plafond de l'epreuve : on ne depasse pas le gain cumule autorise
+    const already = (teamScores[team] || 0) - (game.mode.catchupScores[team] || 0) - (game.mode.betNet[team] || 0);
+    gain.points = Math.max(0, Math.min(gain.points, s.capPerEpreuve - Math.max(0, already)));
+  }
   const applied = addScore(team, (gain ? gain.points : 0) + bonus);
   game.mode.correctCount[team] = (game.mode.correctCount[team] || 0) + 1;
   if (bonus) game.mode.betNet[team] = (game.mode.betNet[team] || 0) + bonus;
@@ -1448,9 +1505,86 @@ function buildModeInfo(info, includeSecret) {
   };
 }
 
-function currentState(includeSecret) {
+// ---- Reprise apres coupure : instantane de la partie en cours (SQLite), propose au redemarrage ----
+const SNAPSHOT_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+let snapshotTimer = null;
+let pendingSnapshot = null; // { savedAt, data } charge au demarrage, tant que rien de nouveau n'a ete lance
+
+function snapshotData() {
+  const g = Object.assign({}, game, { scenario: null, scenarioId: game.scenario ? game.scenario.id : null });
   return {
-    teams, teamScores, teamSounds, config, round, qrVisible, scoreboardVisible, displayMessage,
+    teams, teamScores, teamSounds, rehearsalMode, sessionStartedAt, sessionPlayedEpreuveNames, sessionStats,
+    game: g, showMenuOnDisplay: game.showMenuOnDisplay
+  };
+}
+function writeSnapshot() {
+  snapshotTimer = null;
+  try {
+    if (teams.length === 0 && !game.scenario) { db.prepare('DELETE FROM game_snapshot').run(); return; }
+    pendingSnapshot = null; // une nouvelle partie a commence : l'ancien instantane est remplace
+    db.prepare('INSERT INTO game_snapshot (id, data, saved_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, saved_at = excluded.saved_at')
+      .run(JSON.stringify(snapshotData()), Date.now());
+  } catch (e) { console.error('Instantane impossible :', e.message); }
+}
+function scheduleSnapshot() {
+  if (pendingSnapshot && teams.length === 0 && !game.scenario) return; // ne pas ecraser l'instantane propose a la reprise
+  if (snapshotTimer) return;
+  snapshotTimer = setTimeout(writeSnapshot, 1500);
+  if (snapshotTimer.unref) snapshotTimer.unref();
+}
+function loadPendingSnapshot() {
+  try {
+    const row = db.prepare('SELECT data, saved_at FROM game_snapshot WHERE id = 1').get();
+    if (!row || Date.now() - row.saved_at > SNAPSHOT_MAX_AGE_MS) return;
+    const data = JSON.parse(row.data);
+    if (!data || !Array.isArray(data.teams) || (data.teams.length === 0 && !(data.game && data.game.scenarioId))) return;
+    pendingSnapshot = { savedAt: row.saved_at, data };
+  } catch (e) { pendingSnapshot = null; }
+}
+function resumeInfo() {
+  if (!pendingSnapshot) return null;
+  const d = pendingSnapshot.data;
+  return { savedAt: pendingSnapshot.savedAt, teams: d.teams.length, scenarioId: d.game ? d.game.scenarioId : null };
+}
+function restoreSnapshot() {
+  if (!pendingSnapshot) return false;
+  const d = pendingSnapshot.data;
+  let scenario = null;
+  if (d.game && d.game.scenarioId) { scenario = loadScenarioIntoMemory(d.game.scenarioId); }
+  teams = d.teams.slice();
+  teamScores = d.teamScores || {};
+  teamSounds = d.teamSounds || {};
+  rehearsalMode = !!d.rehearsalMode;
+  sessionStartedAt = d.sessionStartedAt || Date.now();
+  sessionPlayedEpreuveNames = d.sessionPlayedEpreuveNames || [];
+  sessionStats = d.sessionStats || { fastestBuzz: null, correctCounts: {} };
+  if (scenario) {
+    const g = d.game;
+    Object.assign(game, g, { scenario });
+    delete game.scenarioId;
+    if (game.q && game.q.phase === 'announce') { game.q.decisionEndsAt = null; game.q.revealAt = null; } // minuteurs perdus : l'animateur revele a la main
+  }
+  clearVote();
+  round = freshRound(); // buzzers fermes : l'animateur relance la question
+  pendingSnapshot = null;
+  return true;
+}
+function discardSnapshot() {
+  pendingSnapshot = null;
+  try { db.prepare('DELETE FROM game_snapshot').run(); } catch (e) { /* ignore */ }
+}
+
+// Scores caches (reglage hideScores de l'epreuve en cours) : seuls le gestionnaire voit les vrais scores.
+function scoresHiddenNow() {
+  const epreuve = game.scenario && game.scenario.epreuves[game.epreuveIndex];
+  return !!(epreuve && epreuve.mode_settings && epreuve.mode_settings.hideScores && game.epreuveStarted && !game.menuVisible);
+}
+
+function currentState(includeSecret) {
+  const hide = !includeSecret && scoresHiddenNow();
+  return {
+    teams, teamScores: hide ? {} : teamScores, scoresHidden: hide,
+    resume: includeSecret ? resumeInfo() : null, teamSounds, config, round, qrVisible, scoreboardVisible, displayMessage,
     displayConnected: displayClientCount > 0,
     phoneClientCount,
     rehearsalMode,
@@ -1488,6 +1622,7 @@ function broadcastState() {
   if (!io) return; // pas encore attache a un serveur HTTP
   // Le gestionnaire voit toujours les scores du vote ; display et telephones ne
   // les recoivent que si le vote est "en direct" ou clos (voir publicVote).
+  scheduleSnapshot();
   const full = currentState(true);
   const redacted = currentState(false); // display et telephones : sans scores du vote cache, sans reponses ni choix secrets
   for (const [id, s] of io.sockets.sockets) {
@@ -1503,9 +1638,14 @@ let gatewayIdentify = null;
 
 function registerSocketHandlers() {
 io.on('connection', (socket) => {
-  const isManager = !gatewayIdentify || ((gatewayIdentify(socket.request) || {}).role === 'admin');
+  const isManager = (!gatewayIdentify && !STRICT_CONTROL) || (!!gatewayIdentify && ((gatewayIdentify(socket.request) || {}).role === 'admin'));
+  let tokenOk = false;
+  socket.on('auth-control', (token, ack) => { // jeton animateur (STRICT_CONTROL=1)
+    tokenOk = validControlToken(token);
+    if (typeof ack === 'function') ack({ ok: tokenOk });
+  });
   socket.use(([event], next) => {
-    if (isManager || SOCKET_PUBLIC_EVENTS.has(event)) return next();
+    if (isManager || tokenOk || SOCKET_PUBLIC_EVENTS.has(event) || event === 'auth-control') return next();
     socket.emit('unauthorized', { event }); // le gestionnaire doit etre connecte a la passerelle avec le droit admin
     next(new Error('unauthorized'));
   });
@@ -1842,6 +1982,9 @@ io.on('connection', (socket) => {
 
   // --- Scenario / questions qcm-direct ---
 
+  socket.on('resume-game', () => { if (restoreSnapshot()) broadcastState(); });
+  socket.on('discard-snapshot', () => { discardSnapshot(); broadcastState(); });
+
   socket.on('launch-scenario', (scenarioId) => {
     const loaded = loadScenarioIntoMemory(scenarioId);
     if (!loaded) return;
@@ -1917,6 +2060,7 @@ io.on('connection', (socket) => {
     displayMessage = null;
     scoreboardVisible = { type: 'closing', title: 'Le jeu est terminé', rows: finalRanking, statLines };
     resetSessionStats();
+    discardSnapshot();
     broadcastState();
   });
 
@@ -2128,6 +2272,7 @@ app.attachToServer = (httpServer, options) => {
   if (options && typeof options.identify === 'function') gatewayIdentify = options.identify;
   createIo(httpServer, options && options.mountPath);
 };
+loadPendingSnapshot();
 module.exports = app;
 
 if (require.main === module) {

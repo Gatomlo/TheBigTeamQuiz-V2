@@ -455,7 +455,7 @@ function renderDisplayBanner(state){
     // sinon ca clignoterait en permanence pour rien.
     var justChanged = lastDisplayedTeamScores[name] !== undefined && lastDisplayedTeamScores[name] !== score;
     lastDisplayedTeamScores[name] = score;
-    $scores.append('<span class="displayTeamChip' + (justChanged ? ' scoreBump' : '') + '">'+name+' : '+score+modeChipExtras(state, name)+'</span>');
+    $scores.append('<span class="displayTeamChip' + (justChanged && !state.scoresHidden ? ' scoreBump' : '') + '">'+name+' : '+(state.scoresHidden ? '🔒' : score)+modeChipExtras(state, name)+'</span>');
   });
   // Le compte a rebours du temps de reponse (quand une equipe a la parole) est
   // integre directement dans cette notification plutot que dans un cercle a
@@ -657,6 +657,13 @@ function renderDisplayScoreboard(state){
     return;
   }
   var rows;
+  if(visible.type === 'current' && state.scoresHidden){
+    $('#displayScoreboardTitle').text('Classement de la partie');
+    $('#displayScoreboardList').html('<div class="displayScoreboardRow">🔒 Scores masqués jusqu\'au bilan de l\'épreuve : suspense !</div>');
+    $('#displayScoreboardStats').prop('hidden', true);
+    $('#displayScoreboardOverlay').addClass('visible');
+    return;
+  }
   if(visible.type === 'current'){
     $('#displayScoreboardTitle').text('Classement de la partie');
     rows = state.teams.map(function(name){
@@ -1457,6 +1464,8 @@ function handleBuzzState(state){
     if(APP_MODE === 'control' && buzzConfigChanged) prefillBuzzSettingsUI();
   }
   $('#rehearsalBanner').prop('hidden', !state.rehearsalMode);
+  renderResumeBanner(state);
+  displayFx(state);
   if(APP_MODE === 'control') $('#rehearsalModeCheckbox').prop('checked', !!state.rehearsalMode);
   if(APP_MODE === 'control') renderPhoneMute(state);
   renderConnectionStatus(state);
@@ -1525,10 +1534,11 @@ function loadBuzzClient(){
   buzzSocket = io(buzzUrl.origin, { path: buzzUrl.pathname.replace(/\/+$/, '') + '/socket.io' });
   // Derriere la passerelle, le serveur refuse le pilotage si l'animateur n'y est pas connecte (droit admin).
   buzzSocket.on('unauthorized', function(){
-    showToast('Action refusée : connectez-vous à la passerelle avec un compte animateur (droit admin).', 'error');
+    showToast('Action refusée : reconnectez-vous (menu → déconnexion, puis mot de passe) ou connectez-vous à la passerelle avec un compte animateur (droit admin).', 'error');
   });
   buzzSocket.on('connect', function(){
     buzzSocket.emit('register-role', APP_MODE);
+    if(APP_MODE === 'control'){ var tok = localStorage.getItem('managerToken'); if(tok) buzzSocket.emit('auth-control', tok); }
     // Seul l'ecran gestionnaire fait autorite sur la liste d'equipes :
     // l'ecran d'affichage ne doit jamais pousser sa propre reconstruction
     // (basee sur un localStorage potentiellement perime, ex. equipes creees
@@ -1985,6 +1995,7 @@ function renderModePanel(state){
   var responseType = game.current.responseType;
   $panel.prop('hidden', false);
   $('#modeLabel').text('🎮 ' + modeSummary(s));
+  $('#modeRules').text(modeRules(s));
   $('#modeAnnounce').prop('hidden', !announcing);
   $('#modeTeaserText').text(mode.teaser || '(aucune annonce renseignée)');
   $('#modeAnnounceHelp').text(isControl ? 'Les équipes décident de leur joker / pari sur leur téléphone. Révélez la question quand c\'est prêt.' : 'Jokers et paris : décidez maintenant sur votre téléphone !');
@@ -2240,7 +2251,9 @@ function modeNum(path, label, hint){
 }
 function modeFormHtml(){
   var options = Object.keys(MODE_LABELS).map(function(k){ return '<option value="' + k + '">' + MODE_LABELS[k] + '</option>'; }).join('');
+  var presetOptions = '<option value="">Choisir un modèle…</option>' + Object.keys(MODE_PRESETS).map(function(k){ return '<option value="' + k + '">' + MODE_PRESETS[k].label + '</option>'; }).join('');
   return '<div class="atModeForm">' +
+    '<label class="atLbl">Modèle prêt à l\'emploi <small>(remplit les réglages ci-dessous, modifiables ensuite)</small><select class="form-select form-select-sm" data-preset>' + presetOptions + '</select></label>' +
     '<label class="atLbl">Mode de jeu<select class="form-select form-select-sm" data-m="mode">' + options + '</select></label>' +
     '<div class="atHelp" data-m-help></div>' +
     '<div class="atTwo" data-m-for="timecounts">' + modeNum('timeFloorPct', 'Points restants au bout du temps', '(%)') + modeNum('timeWindow', 'Durée de référence', '(s, si pas de temps limité)') + '</div>' +
@@ -2262,6 +2275,19 @@ function modeFormHtml(){
     '<div class="atTwo atSub" data-m-sub="catchup.enabled">' + modeNum('catchup.maxBonusPct', 'Bonus maximum', '(%)') +
       '<div><label class="atCheck atTop"><input type="checkbox" data-m="catchup.onlyLast"> Seulement la dernière équipe</label></div>' +
       '<div><label class="atCheck"><input type="checkbox" data-m="catchup.visible"> Montrer le bonus aux équipes <small>(sinon discret)</small></label></div></div>' +
+    '<div class="atLbl atModeOpts">Plafonds et suspense</div>' +
+    '<div class="atTwo">' + modeNum('capPerQuestion', 'Gain maximum par question', '(0 = aucun)') + modeNum('capPerEpreuve', 'Gain maximum par épreuve', '(0 = aucun, hors paris)') + '</div>' +
+    '<label class="atCheck"><input type="checkbox" data-m="hideScores"> Masquer les scores aux équipes et au projecteur pendant l\'épreuve <small>(le bilan les révèle)</small></label>' +
+    '<div class="atRulesLine" data-m-rules></div>' +
+    '<details class="atModeSim"><summary>🧪 Simuler un cas (aperçu des points)</summary>' +
+      '<div class="atSimBody"><label class="atLbl">Points de la question <input type="number" class="form-control form-control-sm" data-sim-points value="10" min="0"></label>' +
+      '<table class="atSimTable"><thead><tr><th>Équipe</th><th>Score</th><th>Réponse</th><th>Temps (s)</th><th>Joker</th><th>Mise</th><th>Résultat</th></tr></thead><tbody>' +
+      [['A', 50, 'correct', 3], ['B', 30, 'correct', 8], ['C', 10, 'wrong', 5]].map(function(r){
+        return '<tr data-sim-row><td><input data-sim="name" value="' + r[0] + '" maxlength="12"></td><td><input type="number" data-sim="score" value="' + r[1] + '" min="0"></td>' +
+          '<td><select data-sim="outcome"><option value="correct"' + (r[2] === 'correct' ? ' selected' : '') + '>juste</option><option value="wrong"' + (r[2] === 'wrong' ? ' selected' : '') + '>fausse</option><option value="none">aucune</option></select></td>' +
+          '<td><input type="number" data-sim="seconds" value="' + r[3] + '" min="0"></td><td><input type="checkbox" data-sim="joker"></td><td><input type="number" data-sim="bet" value="0" min="0"></td>' +
+          '<td class="atSimOut" data-sim-out></td></tr>';
+      }).join('') + '</tbody></table></div></details>' +
     '</div>';
 }
 function mGet(obj, path){ return path.split('.').reduce(function(o, k){ return o ? o[k] : undefined; }, obj); }
@@ -3323,6 +3349,7 @@ function attemptManagerLogin(){
   }).then(function(result){
     if(result.status === 200){
       localStorage.setItem('managerAuthenticatedUntil', String(Date.now() + MANAGER_SESSION_DURATION_MS));
+      if(result.data && result.data.token){ localStorage.setItem('managerToken', result.data.token); if(buzzSocket) buzzSocket.emit('auth-control', result.data.token); }
       $('#managerLoginGate').prop('hidden', true);
       $('#managerLoginError').prop('hidden', true);
       $('#managerLoginPasswordInput').val('');
@@ -3345,6 +3372,7 @@ if(APP_MODE === 'control'){
 
 $( "#managerLogoutButton" ).on( "click", function(){
   localStorage.removeItem('managerAuthenticatedUntil');
+  localStorage.removeItem('managerToken');
   try { sessionStorage.setItem('managerNoGateway', '1'); } catch(e){} // ne pas se reconnecter aussitot via la passerelle
   location.reload();
 });
@@ -3429,3 +3457,256 @@ $(document).on('keydown', function(e){
       return;
   }
 });
+
+// =====================================================================================================
+// Modeles de modes, regles en clair, simulateur de points, reprise, export/import, repetition generale,
+// effets sonores/visuels du projecteur, accessibilite.
+// =====================================================================================================
+var MODE_DEFAULTS = {
+  mode: 'classic', timeFloorPct: 20, timeWindow: 30, penalty: 5, decisionSeconds: 20, revealWhenAllDecided: true,
+  capPerQuestion: 0, capPerEpreuve: 0, hideScores: false, rank1: 10, rank2: 6, rankOthers: 3,
+  joker: { enabled: false, multiplier: 2, count: 1, scope: 'scenario' }, bet: { enabled: false },
+  elimination: { enabled: false, lives: 1, bonus: 20 }, chain: { enabled: false, cap: 3 },
+  catchup: { enabled: false, maxBonusPct: 50, onlyLast: false, visible: true }
+};
+var MODE_PRESETS = {
+  music: { label: '🎵 Quiz musical (vite = plus de points)', s: { mode: 'timecounts', timeFloorPct: 30 } },
+  culture: { label: '🧠 Culture G (tous copains + chaîne)', s: { mode: 'allfriends', chain: { enabled: true, cap: 3 } } },
+  duel: { label: '⚡ Duel au buzzer (le meilleur gagne)', s: { mode: 'bestwins', penalty: 5 } },
+  survivor: { label: '💀 Survivor (éliminatoire, 2 vies)', s: { mode: 'allfriends', elimination: { enabled: true, lives: 2, bonus: 20 } } },
+  friendly: { label: '🤝 Convivial (tous copains + rattrapage)', s: { mode: 'allfriends', catchup: { enabled: true, maxBonusPct: 50, onlyLast: false, visible: false } } },
+  finale: { label: '🏆 Finale (joker + pari + scores masqués)', s: { mode: 'allfriends', joker: { enabled: true, multiplier: 2, count: 1, scope: 'epreuve' }, bet: { enabled: true }, hideScores: true, capPerQuestion: 60 } }
+};
+
+// Regle en clair, pour l'animateur (et le projecteur) : une phrase par reglage actif.
+function modeRules(s){
+  if(!s) return '';
+  var out = [];
+  out.push({
+    classic: 'Points saisis à la main par l\'animateur.',
+    allfriends: 'Chaque équipe qui répond juste gagne les points de la question.',
+    timecounts: 'Plus on répond vite, plus on gagne (jusqu\'à ' + s.timeFloorPct + ' % du maximum au bout du temps).',
+    bestwins: 'Seule la première bonne réponse marque ; chaque erreur coûte ' + s.penalty + ' pts.',
+    ranking: 'Bonnes réponses : 1re ' + s.rank1 + ' pts, 2e ' + s.rank2 + ' pts, ensuite ' + s.rankOthers + ' pts.',
+    suddendeath: 'La première équipe qui prend la main la garde tant qu\'elle répond juste.'
+  }[s.mode] || '');
+  if(s.joker && s.joker.enabled) out.push('🃏 Joker : points ×' + s.joker.multiplier + ' (' + s.joker.count + ' par équipe, annoncé avant la question).');
+  if(s.bet && s.bet.enabled) out.push('🎲 Pari : mise libre (min. 1 pt), gagnée si juste, perdue sinon.');
+  if(s.elimination && s.elimination.enabled) out.push('❤ ' + s.elimination.lives + ' vie(s) par équipe ; la dernière en jeu gagne ' + s.elimination.bonus + ' pts.');
+  if(s.chain && s.chain.enabled) out.push('🔥 Chaîne : bonnes réponses d\'affilée ×2, ×3… (max ×' + s.chain.cap + ').');
+  if(s.catchup && s.catchup.enabled) out.push('⬆ Rattrapage : jusqu\'à +' + s.catchup.maxBonusPct + ' % pour les équipes en retard' + (s.catchup.onlyLast ? ' (dernière seulement)' : '') + '.');
+  if(s.capPerQuestion > 0) out.push('Gain plafonné à ' + s.capPerQuestion + ' pts par question.');
+  if(s.capPerEpreuve > 0) out.push('Gain plafonné à ' + s.capPerEpreuve + ' pts sur l\'épreuve.');
+  if(s.hideScores) out.push('🔒 Scores masqués pendant l\'épreuve.');
+  return out.join(' ');
+}
+
+// Modele : remplit le formulaire (reglages par defaut + modele) puis declenche la sauvegarde habituelle.
+$(document).on('change', '[data-preset]', function(){
+  var key = $(this).val();
+  if(!key || !MODE_PRESETS[key]) return;
+  var $form = $(this).closest('.atModeForm');
+  var merged = $.extend(true, {}, MODE_DEFAULTS, MODE_PRESETS[key].s);
+  modeFill($form, merged);
+  $(this).val('');
+  $form.find('[data-m="mode"]').trigger('change');
+});
+
+// Regle en clair + simulateur de points sous le formulaire de mode.
+var modeSimTimer = null;
+function modeFormUpdateExtras($form){
+  $form.find('[data-m-rules]').text('📖 ' + (modeRules(modeRead($form)) || ''));
+  var $sim = $form.find('.atModeSim');
+  if(!$sim.length || !$sim[0].open) return;
+  clearTimeout(modeSimTimer);
+  modeSimTimer = setTimeout(function(){
+    var settings = modeRead($form);
+    var teams = $sim.find('[data-sim-row]').map(function(){
+      var $r = $(this);
+      return { name: $r.find('[data-sim="name"]').val(), score: parseInt($r.find('[data-sim="score"]').val(), 10) || 0,
+        outcome: $r.find('[data-sim="outcome"]').val(), seconds: parseFloat($r.find('[data-sim="seconds"]').val()) || 0,
+        joker: $r.find('[data-sim="joker"]').is(':checked'), bet: parseInt($r.find('[data-sim="bet"]').val(), 10) || 0 };
+    }).get();
+    atApi('POST', '/api/modes/preview', { settings: settings, defaultPoints: parseInt($sim.find('[data-sim-points]').val(), 10) || 10, teams: teams }).then(function(res){
+      $sim.find('[data-sim-row]').each(function(i){
+        var r = res.rows[i]; if(!r) return;
+        $(this).find('[data-sim-out]').html('<b class="' + (r.delta > 0 ? 'simUp' : (r.delta < 0 ? 'simDown' : '')) + '">' + (r.delta > 0 ? '+' : '') + r.delta + '</b> <small>' + escapeHtml(r.text) + '</small>');
+      });
+    }).catch(function(){});
+  }, 250);
+}
+$(document).on('input change', '.atModeForm', function(){ modeFormUpdateExtras($(this)); });
+document.addEventListener('toggle', function(e){
+  if(e.target && e.target.classList && e.target.classList.contains('atModeSim')) modeFormUpdateExtras($(e.target).closest('.atModeForm'));
+}, true);
+// La regle en clair s'affiche aussi a l'ouverture (apres remplissage du formulaire).
+setInterval(function(){
+  $('.atModeForm:visible').each(function(){
+    var $f = $(this), txt = '📖 ' + (modeRules(modeRead($f)) || '');
+    var $line = $f.find('[data-m-rules]');
+    if($line.text() !== txt) $line.text(txt);
+  });
+}, 1000);
+
+// ---- Reprise apres coupure ----
+function renderResumeBanner(state){
+  if(APP_MODE !== 'control') return;
+  var r = state.resume;
+  $('#resumeBanner').prop('hidden', !r);
+  if(r){
+    var d = new Date(r.savedAt);
+    $('#resumeText').text('↩ Une partie était en cours (' + r.teams + ' équipe' + (r.teams > 1 ? 's' : '') + ', enregistrée à ' +
+      ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + '). La reprendre ?');
+  }
+}
+$(document).on('click', '#resumeGameButton', function(){ if(buzzSocket) buzzSocket.emit('resume-game'); });
+$(document).on('click', '#resumeDiscardButton', function(){ if(buzzSocket) buzzSocket.emit('discard-snapshot'); });
+
+// ---- Export / import d'archives ----
+function atDownload(path, filename){
+  return fetch(BUZZ_SERVER_URL + path).then(function(r){
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    return r.blob();
+  }).then(function(blob){
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }).catch(function(){ showToast('Export impossible.', 'error'); });
+}
+function atSlug(text){ return String(text || 'export').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'export'; }
+$('#atExportEpreuveButton').on('click', function(){
+  var e = curEpreuve(); if(!e){ showToast('Sélectionnez une épreuve.', 'error'); return; }
+  atFlush(); atDownload('/api/export?epreuves=' + e.id, 'epreuve-' + atSlug(e.name) + '.zip');
+});
+$('#atExportAllButton').on('click', function(){ atFlush(); atDownload('/api/export', 'quiz-complet.zip'); });
+$('#atScExport').on('click', function(){
+  var s = curScenario(); if(!s){ showToast('Sélectionnez un scénario.', 'error'); return; }
+  atFlush(); atDownload('/api/export?scenarios=' + s.id, 'scenario-' + atSlug(s.name) + '.zip');
+});
+$('#atImportButton, #atScImport').on('click', function(){ $('#atImportFile').val('').trigger('click'); });
+function atPostImport(buf, query){
+  return fetch(BUZZ_SERVER_URL + '/api/import' + query, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: buf })
+    .then(function(r){ return r.json().then(function(d){ if(!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status)); return d; }); });
+}
+function atImportSummary(r){
+  var lines = [];
+  if(r.epreuves.created.length) lines.push('Épreuves à créer : ' + r.epreuves.created.join(', '));
+  if(r.epreuves.reused.length) lines.push('Épreuves déjà présentes (réutilisées) : ' + r.epreuves.reused.join(', '));
+  if(r.scenarios.created.length) lines.push('Scénarios à créer : ' + r.scenarios.created.join(', '));
+  if(r.scenarios.skipped.length) lines.push('Scénarios ignorés (déjà présents) : ' + r.scenarios.skipped.join(', '));
+  lines.push('Médias à copier : ' + r.medias);
+  if(r.warnings.length) lines.push('⚠ ' + r.warnings.slice(0, 6).join('\n⚠ '));
+  return lines.join('\n');
+}
+function atReloadAfterImport(){
+  return Promise.all([loadEpreuves(), loadScenariosForAtelier()]).then(function(){
+    selectEpreuve(curEpreuve() ? currentEpreuveId : (currentEpreuves.length ? currentEpreuves[0].id : null));
+    selectScenario(curScenario() ? currentScenarioId : (currentScenarios.length ? currentScenarios[0].id : null));
+    loadScenariosList();
+  });
+}
+$('#atImportFile').on('change', function(){
+  var file = this.files && this.files[0]; if(!file) return;
+  var conflict = $('#atImportCopy').is(':checked') ? 'copy' : 'skip';
+  atStatus('Analyse de l\'archive…');
+  file.arrayBuffer().then(function(buf){
+    return atPostImport(buf, '?dry=1&conflict=' + conflict).then(function(preview){
+      var nothing = !preview.epreuves.created.length && !preview.scenarios.created.length;
+      if(nothing){ alert('Rien à importer.\n\n' + atImportSummary(preview)); atStatus('Enregistré'); return null; }
+      if(!confirm('Importer cette archive ?\n\n' + atImportSummary(preview))){ atStatus('Enregistré'); return null; }
+      atStatus('Import en cours…');
+      return atPostImport(buf, '?conflict=' + conflict).then(function(done){
+        return atReloadAfterImport().then(function(){
+          atStatus('Enregistré');
+          showToast('Import terminé : ' + done.epreuves.created.length + ' épreuve(s), ' + done.scenarios.created.length + ' scénario(s), ' + done.medias + ' média(s).', 'success');
+        });
+      });
+    });
+  }).catch(function(err){ atStatus('Enregistré'); alert('Import impossible : ' + err.message); });
+});
+
+// ---- Repetition generale d'un scenario ----
+$('#atScSimRun').on('click', function(){
+  var sc = curScenario(); if(!sc) return;
+  var $res = $('#atScSimResult').text('Simulation en cours…');
+  Promise.resolve(atFlush()).then(function(){
+    return atApi('POST', '/api/scenarios/' + sc.id + '/simulate', { teams: parseInt($('#atScSimTeams').val(), 10), runs: 300 });
+  }).then(function(r){
+    var html = '<table class="atSimTable"><thead><tr><th>Équipe</th><th>Score moyen</th><th>Chances de gagner</th></tr></thead><tbody>';
+    r.avgFinal.forEach(function(v, i){
+      html += '<tr><td>' + (i === 0 ? 'Niveau le plus fort' : (i === r.teams - 1 ? 'Niveau le plus faible' : 'Équipe ' + (i + 1))) + '</td><td>' + v + ' pts</td><td>' + r.winChance[i] + ' %</td></tr>';
+    });
+    html += '</tbody></table><div class="atHelp">Moyenne de ' + r.runs + ' parties fictives.</div>';
+    if(r.epreuves.length) html += '<ul class="atSimEps">' + r.epreuves.map(function(e){
+      return '<li><b>' + escapeHtml(e.name) + '</b> : premier +' + e.avgTop + ', dernier +' + e.avgLow + ' pts (gain max observé : ' + e.maxGain + ')</li>';
+    }).join('') + '</ul>';
+    html += r.warnings.length ? '<ul class="atSimWarn">' + r.warnings.map(function(w){ return '<li>⚠ ' + escapeHtml(w) + '</li>'; }).join('') + '</ul>'
+      : '<div class="atSimOk">✓ Aucune alerte d\'équilibre.</div>';
+    $res.html(html);
+  }).catch(function(){ $res.text('Simulation impossible.'); });
+});
+
+// ---- Projecteur : sons et animations (revelation, vie perdue, pari) ----
+var fxCtx = null, fxPrev = null;
+function fxTone(notes){
+  try {
+    fxCtx = fxCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if(fxCtx.state === 'suspended') fxCtx.resume();
+    var t = fxCtx.currentTime;
+    notes.forEach(function(n, i){
+      var o = fxCtx.createOscillator(), g = fxCtx.createGain();
+      o.type = n.type || 'sine'; o.frequency.value = n.f;
+      g.gain.setValueAtTime(0.0001, t + i * 0.14);
+      g.gain.exponentialRampToValueAtTime(0.18, t + i * 0.14 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.14 + (n.d || 0.25));
+      o.connect(g); g.connect(fxCtx.destination);
+      o.start(t + i * 0.14); o.stop(t + i * 0.14 + (n.d || 0.25) + 0.05);
+    });
+  } catch(e){}
+}
+var FX_SOUNDS = {
+  reveal: [{ f: 523 }, { f: 659 }, { f: 784, d: 0.4 }],
+  win: [{ f: 659 }, { f: 784 }, { f: 988 }, { f: 1319, d: 0.5 }],
+  lose: [{ f: 330, type: 'sawtooth' }, { f: 247, type: 'sawtooth', d: 0.45 }],
+  life: [{ f: 392, type: 'triangle' }, { f: 262, type: 'triangle', d: 0.4 }]
+};
+function fxFlash(cls){
+  var $p = $('#modePanel'); $p.removeClass('fxReveal fxWin fxLose'); void $p[0].offsetWidth; $p.addClass(cls);
+  setTimeout(function(){ $p.removeClass(cls); }, 1600);
+}
+function displayFx(state){
+  if(APP_MODE !== 'display') return;
+  var g = state.game, cur = g && g.current, mode = cur && cur.mode;
+  if(!mode || !mode.auto || !g.epreuveStarted){ fxPrev = null; return; }
+  var epKey = (cur.epreuveIndex || 0) + '', qKey = epKey + ':' + cur.questionIndex;
+  var snap = { epKey: epKey, qKey: qKey, phase: mode.phase, lives: {}, bets: {} };
+  Object.keys(mode.teams || {}).forEach(function(n){ snap.lives[n] = mode.teams[n].lives; });
+  Object.keys(mode.betResults || {}).forEach(function(n){ snap.bets[n] = mode.betResults[n].won; });
+  var prev = fxPrev; fxPrev = snap;
+  if(!prev) return;
+  if(prev.qKey === snap.qKey && prev.phase === 'announce' && snap.phase === 'play'){ fxTone(FX_SOUNDS.reveal); fxFlash('fxReveal'); return; }
+  if(prev.epKey === snap.epKey){
+    var lost = Object.keys(snap.lives).some(function(n){ return typeof snap.lives[n] === 'number' && typeof prev.lives[n] === 'number' && snap.lives[n] < prev.lives[n]; });
+    if(lost){ fxTone(FX_SOUNDS.life); fxFlash('fxLose'); return; }
+  }
+  if(prev.qKey === snap.qKey){
+    var won = false, lostBet = false;
+    Object.keys(snap.bets).forEach(function(n){ if(prev.bets[n] === undefined){ if(snap.bets[n]) won = true; else lostBet = true; } });
+    if(won){ fxTone(FX_SOUNDS.win); fxFlash('fxWin'); } else if(lostBet){ fxTone(FX_SOUNDS.lose); fxFlash('fxLose'); }
+  }
+}
+
+// ---- Accessibilite du projecteur : touche A = texte plus grand + contraste renforce ----
+(function(){
+  if(APP_MODE !== 'display') return;
+  function apply(){ document.body.classList.toggle('a11yDisplay', localStorage.getItem('displayLargeText') === '1'); }
+  apply();
+  document.addEventListener('keydown', function(e){
+    if((e.key === 'a' || e.key === 'A') && !e.ctrlKey && !e.metaKey && !e.altKey && !/INPUT|TEXTAREA|SELECT/.test((e.target || {}).tagName || '')){
+      localStorage.setItem('displayLargeText', localStorage.getItem('displayLargeText') === '1' ? '0' : '1');
+      apply();
+    }
+  });
+  var m = /[?&]large=1/.test(location.search); if(m){ localStorage.setItem('displayLargeText', '1'); apply(); }
+})();

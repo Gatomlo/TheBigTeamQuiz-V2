@@ -134,6 +134,27 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
 - Les telephones et le display ne recoivent plus `host_note`, `hint` ni `qcm_correct_index` (etat filtre par role
   dans `currentForClient`).
 
+### Reprise, simulation, échange d'archives, jeton animateur
+
+- **Reprise après coupure** : un instantané de la partie (équipes, scores, scénario, épreuve, question, vies...) est écrit
+  dans la table `game_snapshot` (1,5 s après chaque changement). Au redémarrage, s'il a moins de 12 h, l'état
+  `resume` propose « Reprendre la partie » à l'animateur (événements `resume-game` / `discard-snapshot`).
+  Les buzzers restent fermés après une reprise. `close-game` efface l'instantané.
+- **Simulation** (`simulate.js`) : `POST /api/modes/preview` (points d'une question fictive, simulateur du formulaire
+  de modes) et `POST /api/scenarios/:id/simulate` (répétition générale : équipes fictives de niveaux décroissants,
+  estimation des scores moyens, chances de gagner, alertes d'équilibre / annonces manquantes).
+- **Plafonds et suspense** : `capPerQuestion`, `capPerEpreuve` (hors paris), `hideScores` (display et téléphones
+  reçoivent `scoresHidden: true` et aucun score pendant l'épreuve ; le gestionnaire voit tout).
+- **Archives** (`archive.js` = ZIP sans dépendance, `transfer.js`) : `GET /api/export?epreuves=1,2&scenarios=3`
+  (sans paramètre : tout) renvoie un `.zip` = `quiz.json` (format `thebigteamquiz`, version 1) + dossier `medias/`.
+  `POST /api/import?dry=1&conflict=skip|copy` (corps brut : `.zip` ou `.json`) : les épreuves manquantes (même nom)
+  sont créées, les existantes réutilisées ; un scénario du même nom est ignoré (`skip`) ou copié (`copy`) ;
+  `dry=1` simule. Médias : extensions autorisées uniquement, copiés sous un nom aléatoire dans `public/uploads/`.
+  Liens externes (`https://`, YouTube/Spotify) conservés tels quels.
+- **Jeton animateur** : `STRICT_CONTROL=1` (hors passerelle) exige que la socket du gestionnaire présente le jeton
+  renvoyé par `/api/login` (`auth-control`), sinon les évènements de pilotage sont refusés (`unauthorized`).
+  Désactivé par défaut (comportement historique).
+
 ## Connexion centralisée (node-gateway) et sécurité de l'écran gestionnaire
 
 **Pont.** Monté derrière node-gateway, `GET /api/auth/gateway` répond `200` si la passerelle fournit `req.gateway` avec le droit `admin` sur cet outil (`204` sinon, et toujours `204` hors passerelle). `index.html` l'appelle au chargement de l'écran gestionnaire : un animateur connecté à la passerelle passe la porte sans mot de passe (sauf après une déconnexion volontaire de l'onglet). Fichier `server/gateway-bridge.js` = copie de `node-gateway/docs/gateway-bridge.js`. Test : `server/test/gateway-bridge.test.js` (`npm test` dans `server/`). `QUIZ_DATA_DIR` (facultatif) déplace `data/` pour les essais.
