@@ -340,3 +340,4 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .jokerButton.isOn { background: linear-gradient(135deg, var(--pb), var(--pc)); color: #2b1100; border-color: transparent; }
 .betRow { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
 .betRow label { font-weight: 700; }
+.bigBet { border-color: var(--bad) !important; box-shadow: 0 0 0 2px var(--bad); }

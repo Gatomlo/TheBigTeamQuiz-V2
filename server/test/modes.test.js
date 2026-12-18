@@ -254,3 +254,48 @@ test('epreuve sans mode (historique) : validation manuelle inchangee', async () 
   await until(ctl, (s) => s.game.validations.A, 'validation manuelle');
   assert.equal(ctl.latest.teamScores.A, 10);
 });
+
+test('revelation a l\'unanimite : la question s\'ouvre quand toutes les equipes ont choisi', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', bet: { enabled: true }, decisionSeconds: 0 }, questions: [qcm('Q1', 1, { teaser: 'T' })], scores: { A: 5, B: 5, C: 5 } });
+  await ack(phone, 'set-decision', { team: 'A', bet: 2 });
+  await ack(phone, 'set-decision', { team: 'B', bet: 0 });
+  await sleep(2400);
+  assert.equal(ctl.latest.game.current.mode.phase, 'announce', 'C n\'a pas choisi : on attend');
+  await ack(phone, 'set-decision', { team: 'C', bet: 0 });
+  const s = await until(ctl, (st) => st.game.current.mode.revealAt, 'revelation programmee');
+  assert.ok(s.game.current.mode.revealAt > Date.now() - 100);
+  await until(ctl, (st) => st.game.current.mode.phase === 'play', 'revele tout seul');
+});
+
+test('revelation a l\'unanimite desactivable', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', bet: { enabled: true }, decisionSeconds: 0, revealWhenAllDecided: false }, questions: [qcm('Q1', 1, { teaser: 'T' })] });
+  for (const t of ['A', 'B', 'C']) await ack(phone, 'set-decision', { team: t, bet: 0 });
+  await sleep(2600);
+  assert.equal(ctl.latest.game.current.mode.phase, 'announce');
+});
+
+test('rattrapage : ecart a la moyenne expose, bonus masquable aux equipes', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', catchup: { enabled: true, maxBonusPct: 50 } }, questions: [qcm('1')], scores: { A: 100, B: 50, C: 0 } });
+  let t = (await until(phone, (st) => st.game.current && st.game.current.mode, 'phone')).game.current.mode.teams.C;
+  assert.deepEqual([t.catchup, t.catchupGap], [1.5, 50]);
+  await setup({ mode_settings: { mode: 'allfriends', catchup: { enabled: true, maxBonusPct: 50, visible: false } }, questions: [qcm('1')], scores: { A: 100, B: 50, C: 0 } });
+  t = (await until(phone, (st) => st.game.current && st.game.current.mode, 'phone')).game.current.mode.teams.C;
+  assert.deepEqual([t.catchup, t.catchupGap], [1, 0], 'cache pour les telephones');
+  assert.equal(ctl.latest.game.current.mode.teams.C.catchup, 1.5, 'toujours visible pour l\'animateur');
+});
+
+test('bilan de fin d\'epreuve : gains nets, bonnes reponses et paris, envoye au display', async () => {
+  await setup({ mode_settings: { mode: 'allfriends', bet: { enabled: true }, decisionSeconds: 0, revealWhenAllDecided: false }, questions: [qcm('Q1', 1, { teaser: 'T' })], scores: { A: 10, B: 10, C: 10 } });
+  await ack(phone, 'set-decision', { team: 'A', bet: 4 });
+  ctl.emit('reveal-question');
+  await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revele');
+  answer('A', 1); answer('B', 0);
+  await until(ctl, (s) => s.game.validations.A && s.game.validations.B, 'validations');
+  ctl.emit('next-question'); // derniere question : retour au menu + bilan
+  const d = await until(display, (s) => s.scoreboardVisible && s.scoreboardVisible.type === 'recap', 'bilan');
+  const rows = d.scoreboardVisible.rows;
+  assert.equal(rows[0].team_name, 'A');
+  assert.deepEqual([rows[0].gain, rows[0].correct, rows[0].bet], [14, 1, 4]); // 10 + mise 4
+  assert.equal(rows.find((r) => r.team_name === 'B').gain, 0);
+  assert.match(d.scoreboardVisible.title, /Bilan/);
+});

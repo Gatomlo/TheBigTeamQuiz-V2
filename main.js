@@ -663,6 +663,21 @@ function renderDisplayScoreboard(state){
       return { name: name, score: (state.teamScores && state.teamScores[name]) || 0 };
     });
     rows.sort(function(a,b){ return b.score - a.score; });
+  } else if(visible.type === 'recap'){
+    // Bilan de fin d'epreuve : gain net de chaque equipe, bonnes reponses, paris, vies.
+    $('#displayScoreboardTitle').text(visible.title || 'Bilan de l\'épreuve');
+    var $recap = $('#displayScoreboardList').html('');
+    (visible.rows || []).forEach(function(row, i){
+      var bits = ['🎯 ' + row.correct];
+      if(row.bet !== null && row.bet !== undefined) bits.push('🎲 ' + (row.bet >= 0 ? '+' : '') + row.bet);
+      if(row.eliminated) bits.push('💀');
+      else if(row.lives !== null && row.lives !== undefined) bits.push(new Array(Math.min(row.lives, 5) + 1).join('❤'));
+      $recap.append('<div class="displayScoreboardRow recapRow' + (i === 0 ? ' recapTop' : '') + '">' + (i === 0 ? '🏆 ' : (i + 1) + '. ') + escapeHtml(row.team_name) +
+        ' <span>' + (row.gain >= 0 ? '+' : '') + row.gain + ' pts · ' + bits.join(' ') + '</span></div>');
+    });
+    $('#displayScoreboardStats').prop('hidden', true);
+    $('#displayScoreboardOverlay').addClass('visible');
+    return;
   } else if(visible.type === 'closing'){
     // Classement final fige au moment de la cloture (les equipes sont deja
     // videes cote serveur), voir close-game.
@@ -2009,7 +2024,8 @@ function renderModePanel(state){
 function renderModeCountdown(state){
   var mode = state.game && state.game.current ? state.game.current.mode : null;
   var left = (mode && mode.phase === 'announce' && mode.decisionEndsAt) ? Math.max(0, Math.ceil((mode.decisionEndsAt - Date.now()) / 1000)) : null;
-  $('#modeCountdown').text(left === null ? '' : '⏱ ' + left + ' s');
+  var allIn = !!(mode && mode.phase === 'announce' && mode.revealAt);
+  $('#modeCountdown').text(allIn ? '✓ Tout le monde a choisi : révélation…' : (left === null ? '' : '⏱ ' + left + ' s'));
 }
 $('#revealQuestionButton').on('click', function(){ if(buzzSocket) buzzSocket.emit('reveal-question'); });
 $('#closeQuestionButton').on('click', function(){ if(buzzSocket) buzzSocket.emit('close-question'); });
@@ -2236,6 +2252,7 @@ function modeFormHtml(){
       '<div><label class="atLbl">Valable pour<select class="form-select form-select-sm" data-m="joker.scope"><option value="scenario">Tout le scénario</option><option value="epreuve">Cette épreuve</option></select></label></div></div>' +
     '<label class="atCheck"><input type="checkbox" data-m="bet.enabled"> Pari <small>(mise libre, minimum 1 point, doublée si juste, perdue sinon)</small></label>' +
     '<div class="atSub" data-m-sub="decision">' + modeNum('decisionSeconds', 'Temps pour décider du joker / pari', '(s, 0 = l\'animateur révèle à la main)') +
+      '<label class="atCheck"><input type="checkbox" data-m="revealWhenAllDecided"> Révéler dès que toutes les équipes ont choisi</label>' +
       '<div class="atHelp">⚠ Joker et pari demandent une <b>annonce du thème</b> sur chaque question (champ « Annonce » de l\'éditeur).</div></div>' +
     '<label class="atCheck"><input type="checkbox" data-m="elimination.enabled"> Éliminatoire <small>(une faute coûte une vie)</small></label>' +
     '<div class="atTwo atSub" data-m-sub="elimination.enabled">' + modeNum('elimination.lives', 'Vies par équipe') + modeNum('elimination.bonus', 'Bonus de la dernière équipe') + '</div>' +
@@ -2243,7 +2260,8 @@ function modeFormHtml(){
     '<div class="atSub" data-m-sub="chain.enabled">' + modeNum('chain.cap', 'Multiplicateur maximum') + '</div>' +
     '<label class="atCheck"><input type="checkbox" data-m="catchup.enabled"> Rattrapage <small>(bonus pour les équipes en retard)</small></label>' +
     '<div class="atTwo atSub" data-m-sub="catchup.enabled">' + modeNum('catchup.maxBonusPct', 'Bonus maximum', '(%)') +
-      '<div><label class="atCheck atTop"><input type="checkbox" data-m="catchup.onlyLast"> Seulement la dernière équipe</label></div></div>' +
+      '<div><label class="atCheck atTop"><input type="checkbox" data-m="catchup.onlyLast"> Seulement la dernière équipe</label></div>' +
+      '<div><label class="atCheck"><input type="checkbox" data-m="catchup.visible"> Montrer le bonus aux équipes <small>(sinon discret)</small></label></div></div>' +
     '</div>';
 }
 function mGet(obj, path){ return path.split('.').reduce(function(o, k){ return o ? o[k] : undefined; }, obj); }
@@ -2489,6 +2507,7 @@ function onEpreuveSettingsInput(){
   e.mode_settings = modeRead($('#epreuveModeBlock'));
   renderEpreuveHeader();
   renderEpreuvesList();
+  renderPreview();
   if(typeChanged){ renderQuestionsList(); renderQuestionEditor(); }
   var id = e.id;
   atScheduleSave('ep' + id, function(){ return atApi('PUT', '/api/epreuves/' + id, epreuvePayload(e)); });
@@ -2766,7 +2785,7 @@ $('#questionHostNoteInput').on('input', function(){
 });
 $('#questionTeaserInput').on('input', function(){
   var q = curQuestion(); if(!q) return; q.teaser = $(this).val();
-  saveQuestionLater(); renderQuestionsList(); renderEpreuveHeader();
+  saveQuestionLater(); renderQuestionsList(); renderEpreuveHeader(); renderPreview();
 });
 $('#questionHintInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.hint = $(this).val(); saveQuestionLater(); });
 $('#questionMediaUrlInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_url = $(this).val().trim(); saveQuestionLater(); renderPreview(); });
@@ -2819,8 +2838,12 @@ $('#atDrop')
 function renderPreview(){
   var e = curEpreuve(), q = curQuestion();
   var $pv = $('#atPreview');
+  // L'apercu "Annonce" n'existe que si l'epreuve utilise joker / pari.
+  var announceOn = !!(e && modeNeedsAnnounce(e.mode_settings));
+  $('#atPvAnnounceBtn').prop('hidden', !announceOn);
+  if(atPreviewMode === 'announce' && !announceOn) atPreviewMode = 'display';
   $('#atPvSeg button').each(function(){ $(this).attr('aria-pressed', String($(this).attr('data-v') === atPreviewMode)); });
-  $pv.toggleClass('atPhone', atPreviewMode === 'phone');
+  $pv.toggleClass('atPhone', atPreviewMode === 'phone' || atPreviewMode === 'announce');
   if(!e || !q){ $pv.html(''); return; }
   var opts = '';
   if(e.response_type === 'qcm'){
@@ -2833,6 +2856,16 @@ function renderPreview(){
   var media = (q.images.length ? '<div class="atPvOpt">' + plural(q.images.length, 'image') + '</div>' : '') +
     (q.video_path ? '<div class="atPvOpt">Vidéo</div>' : '') + (q.audio_path ? '<div class="atPvOpt">Audio</div>' : '');
   var html = '';
+  if(atPreviewMode === 'announce'){
+    var ms = e.mode_settings, teaser = (q.teaser || '').trim();
+    html = '<div class="atPvLock">Écran : avant la question</div>' +
+      '<div class="atPvQ">📣 ' + (teaser ? escapeHtml(teaser) : '<i>annonce manquante</i>') + '</div>' +
+      '<div class="atPvLock">Téléphone des équipes</div>' +
+      (ms.joker.enabled ? '<div class="atPvOpt">🃏 Jouer mon joker (x' + ms.joker.multiplier + ' les points)</div>' : '') +
+      (ms.bet.enabled ? '<div class="atPvOpt">🎲 Ma mise : <b>…</b> points</div>' : '') +
+      '<div class="atPvBuzz">Valider mon choix</div>' +
+      '<div class="atPvLock">' + (ms.decisionSeconds ? ms.decisionSeconds + ' s pour décider' : 'révélation par l\'animateur') + (ms.revealWhenAllDecided ? ' · ou dès que tout le monde a choisi' : '') + '</div>';
+  }
   if(atPreviewMode === 'display') html = '<div class="atPvQ">' + text + '</div>' + (q.media_url ? '<div class="atPvLock">♪ Musique en cours (cachée)</div>' : '') + media + opts;
   if(atPreviewMode === 'phone') html = '<div class="atPvLock">' + escapeHtml(e.name) + '</div><div class="atPvSmall">' + text + '</div>' + (opts || (e.response_type === 'buzzer' ? '<div class="atPvBuzz">BUZZ !</div>' : '<div class="atPvOpt">Votre réponse…</div>'));
   if(atPreviewMode === 'host') html = '<div class="atPvLock">Vue animateur</div><div class="atPvSmall">' + text + '</div>' + opts +

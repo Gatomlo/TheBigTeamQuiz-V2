@@ -846,6 +846,7 @@ function launchEpreuve(epreuveId) {
   const idx = game.scenario.epreuves.findIndex((e) => e.id === epreuveId);
   if (idx === -1) return false;
   clearVote();
+  if (scoreboardVisible && scoreboardVisible.type === 'recap') scoreboardVisible = null; // le bilan de l'epreuve precedente s'efface
   game.epreuveIndex = idx;
   game.questionIndex = 0;
   game.menuVisible = false;
@@ -1038,15 +1039,17 @@ function currentQuestionInfo() {
 // ---- Modes de jeu : etat et calcul des points (voir gamemodes.js) ----
 // Etat d'epreuve (reinitialise au choix de l'epreuve) : vies, series de bonnes reponses, main (mort subite)...
 function freshModeState() {
-  return { lives: {}, streak: {}, jokersUsed: {}, catchupScores: {}, holder: null, eliminationWinner: null };
+  return { lives: {}, streak: {}, jokersUsed: {}, catchupScores: {}, holder: null, eliminationWinner: null, correctCount: {}, betNet: {} };
 }
 // Etat de la question courante : phase 'announce' (theme annonce, jokers/paris) puis 'play'.
 function freshQuestionState() {
-  return { phase: 'play', openedAt: Date.now(), decisionEndsAt: null, decisions: {}, correct: [], awarded: {}, betResults: {}, settled: false };
+  return { phase: 'play', openedAt: Date.now(), decisionEndsAt: null, decisions: {}, revealAt: null, correct: [], awarded: {}, betResults: {}, settled: false };
 }
 let decisionTimer = null;
+let unanimityTimer = null;
 function clearDecisionTimer() {
   if (decisionTimer) { clearTimeout(decisionTimer); decisionTimer = null; }
+  if (unanimityTimer) { clearTimeout(unanimityTimer); unanimityTimer = null; }
 }
 
 function autoActive(info) {
@@ -1133,9 +1136,12 @@ function scoreCorrect(team, info, opts) {
     else { // pas de points pour cette equipe : la mise est perdue
       const lost = -addScore(team, -dec.bet);
       q.betResults[team] = { stake: dec.bet, won: false, lost };
+      game.mode.betNet[team] = (game.mode.betNet[team] || 0) - lost;
     }
   }
   const applied = addScore(team, (gain ? gain.points : 0) + bonus);
+  game.mode.correctCount[team] = (game.mode.correctCount[team] || 0) + 1;
+  if (bonus) game.mode.betNet[team] = (game.mode.betNet[team] || 0) + bonus;
   q.correct.push(team);
   q.awarded[team] = (q.awarded[team] || 0) + applied;
   game.mode.streak[team] = (game.mode.streak[team] || 0) + 1;
@@ -1148,6 +1154,7 @@ function loseBet(team, q) {
   if (!dec || !dec.bet || q.betResults[team]) return 0;
   const lost = -addScore(team, -dec.bet);
   q.betResults[team] = { stake: dec.bet, won: false, lost };
+  game.mode.betNet[team] = (game.mode.betNet[team] || 0) - lost;
   return lost;
 }
 
@@ -1232,7 +1239,39 @@ function setDecision(team, payload) {
   const joker = !!(s.joker.enabled && payload.joker && jokersLeft(team, s) > 0);
   const bet = s.bet.enabled ? gm.clampBet(payload.bet, teamScores[team] || 0) : 0;
   q.decisions[team] = { joker, bet };
+  scheduleRevealIfAllDecided(info);
   return { ok: true, decision: { joker, bet } };
+}
+
+// Toutes les equipes encore en jeu ont choisi : la question est revelee apres un court delai (modifiable
+// pendant ce delai). Desactivable (revealWhenAllDecided).
+const UNANIMITY_DELAY_MS = 2000;
+function scheduleRevealIfAllDecided(info) {
+  const s = info.modeSettings, q = game.q;
+  if (!s.revealWhenAllDecided || unanimityTimer || !q || q.phase !== 'announce') return;
+  const alive = teams.filter((t) => !isEliminated(t, s));
+  if (!alive.length || !alive.every((t) => q.decisions[t])) return;
+  q.revealAt = Date.now() + UNANIMITY_DELAY_MS;
+  unanimityTimer = setTimeout(() => {
+    unanimityTimer = null;
+    if (revealQuestion()) broadcastState();
+  }, UNANIMITY_DELAY_MS);
+}
+
+// Bilan de fin d'epreuve (equipes classees par gain net depuis le debut de l'epreuve) ; null sans mode actif.
+function buildEpreuveRecap() {
+  const epreuve = game.scenario && game.scenario.epreuves[game.epreuveIndex];
+  if (!epreuve || !game.epreuveStarted || !gm.usesAuto(epreuve.mode_settings) || teams.length === 0) return null;
+  const s = epreuve.mode_settings;
+  const rows = teams.map((t) => ({
+    team_name: t,
+    gain: (teamScores[t] || 0) - (game.mode.catchupScores[t] || 0),
+    correct: game.mode.correctCount[t] || 0,
+    bet: s.bet.enabled ? (game.mode.betNet[t] || 0) : null,
+    lives: s.elimination.enabled ? livesOf(t, s) : null,
+    eliminated: isEliminated(t, s)
+  })).sort((a, b) => b.gain - a.gain);
+  return { type: 'recap', title: 'Bilan : ' + epreuve.name, rows };
 }
 
 // Fin de l'annonce : verrouille les choix (le joker est alors consomme) et ouvre vraiment la question.
@@ -1242,6 +1281,7 @@ function revealQuestion() {
   if (!info || !q || q.phase !== 'announce') return false;
   clearDecisionTimer();
   q.decisionEndsAt = null;
+  q.revealAt = null;
   const s = info.modeSettings;
   Object.keys(q.decisions).forEach((team) => {
     const d = q.decisions[team];
@@ -1339,8 +1379,10 @@ function advanceQuestion(delta) {
   if (questionIndex < 0) return; // deja la premiere question de cette epreuve
   settleQuestion();
   if (questionIndex >= epreuve.questions.length) {
+    const recap = buildEpreuveRecap();
     showEpreuveMenu(); // plus de question ici : retour au menu pour choisir la suite
     maybeAutoVote();
+    if (recap && !vote) scoreboardVisible = recap; // le bilan prend l'ecran, sauf si un vote vient de s'ouvrir
     return;
   }
   game.questionIndex = questionIndex;
@@ -1374,8 +1416,18 @@ function buildModeInfo(info, includeSecret) {
       eliminated: isEliminated(t, s),
       jokersLeft: jokersLeft(t, s),
       streak: game.mode.streak[t] || 0,
-      catchup: Math.round(gm.catchupMultiplier(s, game.mode.catchupScores, t) * 100) / 100
+      catchup: 1,
+      catchupGap: 0
     };
+    // Rattrapage : le bonus (et l'ecart a la moyenne qui le justifie) peut etre cache aux equipes.
+    if (includeSecret || s.catchup.visible) {
+      const snap = game.mode.catchupScores;
+      teamInfo[t].catchup = Math.round(gm.catchupMultiplier(s, snap, t) * 100) / 100;
+      const values = Object.keys(snap).map((n) => snap[n] || 0);
+      if (teamInfo[t].catchup > 1 && values.length) {
+        teamInfo[t].catchupGap = Math.max(0, Math.round(values.reduce((a, b) => a + b, 0) / values.length - (snap[t] || 0)));
+      }
+    }
   });
   return {
     mode: s.mode,
@@ -1385,6 +1437,7 @@ function buildModeInfo(info, includeSecret) {
     settled: !!(q && q.settled),
     teaser: info.question.teaser || null,
     decisionEndsAt: q ? q.decisionEndsAt : null,
+    revealAt: q ? q.revealAt : null,
     decidedTeams: q ? Object.keys(q.decisions) : [],
     decisions: includeSecret && q ? q.decisions : null, // choix joker/pari : secrets jusqu'a la revelation
     betResults: q && q.phase === 'play' ? q.betResults : {},
@@ -1872,8 +1925,11 @@ io.on('connection', (socket) => {
   socket.on('show-epreuve-menu', () => {
     if (!game.scenario) return;
     const wasStarted = game.epreuveStarted;
+    settleQuestion();
+    const recap = wasStarted ? buildEpreuveRecap() : null;
     showEpreuveMenu();
     if (wasStarted) maybeAutoVote(); // retour au menu apres une epreuve jouee
+    if (recap && !vote) scoreboardVisible = recap;
     broadcastState();
   });
 

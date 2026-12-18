@@ -16,6 +16,7 @@ let latestState = {
   round: { open: false, activeTeam: null, excludedTeams: [], buzzes: [] },
   game: { hasScenario: false, current: null, answers: {}, validations: {} }
 };
+let stateReceived = false; // tant qu'aucun etat serveur n'est arrive, on ne sait pas si mon equipe existe encore
 let iHoldTheFloor = false; // pour ne jouer le son de confirmation qu'une seule fois par buzz
 let selectedCreateSound = null;
 
@@ -189,6 +190,7 @@ initCreateSoundPicker();
 socket.on('state', (state) => {
   const wasHoldingFloor = iHoldTheFloor;
   latestState = state;
+  stateReceived = true;
   syncPhoneMusic(state);
   iHoldTheFloor = myTeam && state.round.activeTeam === myTeam;
   if (iHoldTheFloor && !wasHoldingFloor) {
@@ -356,6 +358,12 @@ function render() {
   renderDisplayMessage();
   const teamStillExists = myTeam && teams.includes(myTeam);
 
+  if (myTeam && !stateReceived) {
+    // Page (re)chargee : on garde l'equipe memorisee en attendant le premier etat du serveur, au lieu de l'oublier.
+    teamPicker.hidden = true;
+    buzzScreen.hidden = true;
+    return;
+  }
   if (!teamStillExists) {
     myTeam = null;
     teamPicker.hidden = false;
@@ -612,7 +620,9 @@ function renderModeStatus(mode) {
   else if (t.lives !== null && t.lives !== undefined) bits.push('❤'.repeat(Math.min(t.lives, 5)) + ' ' + t.lives + (t.lives > 1 ? ' vies' : ' vie'));
   if (s.joker.enabled) bits.push('🃏 ' + t.jokersLeft + (t.jokersLeft > 1 ? ' jokers' : ' joker'));
   if (s.chain.enabled && t.streak > 0) bits.push('🔥 série de ' + t.streak + ' (prochaine bonne réponse x' + Math.min(t.streak + 1, s.chain.cap) + ')');
-  if (t.catchup > 1) bits.push('⬆ bonus de rattrapage x' + String(t.catchup).replace('.', ','));
+  if (t.catchup > 1) {
+    bits.push('⬆ Rattrapage x' + String(t.catchup).replace('.', ',') + (t.catchupGap ? ' : vous avez ' + t.catchupGap + ' points de retard sur la moyenne' : ''));
+  }
   if (mode.holder === myTeam) bits.push('✋ Vous avez la main !');
   modeStatusEl.textContent = bits.join(' · ');
   modeStatusEl.hidden = !bits.length;
@@ -640,7 +650,7 @@ function renderAnnounceBlock(game, mode) {
     ? (decisionJokerOn ? '🃏 Joker activé (x' + s.joker.multiplier + ') — toucher pour annuler' : '🃏 Jouer mon joker (x' + s.joker.multiplier + ' les points)')
     : '🃏 Plus de joker disponible';
   betRow.hidden = !s.bet.enabled || out;
-  betHint.textContent = score > 0
+  if (!isBigBet(parseInt(betInput.value, 10) || 0)) betHint.textContent = score > 0
     ? 'Mise libre de 1 à ' + score + ' points : doublée si vous avez juste, perdue sinon. 0 = pas de pari.'
     : "Vous n'avez pas encore de points : mise gratuite de 1 point possible.";
   confirmDecisionButton.hidden = out;
@@ -650,9 +660,19 @@ function renderAnnounceBlock(game, mode) {
   return true;
 }
 jokerButton.addEventListener('click', () => { decisionJokerOn = !decisionJokerOn; decisionSent = false; render(); });
-betInput.addEventListener('input', () => { decisionSent = false; });
+// Garde-fou : une grosse mise (plus de la moitie du score) est signalee, puis demande confirmation.
+function myScore() { return (latestState.teamScores && latestState.teamScores[myTeam]) || 0; }
+function isBigBet(stake) { return stake >= 3 && stake > myScore() / 2; }
+betInput.addEventListener('input', () => {
+  decisionSent = false;
+  const stake = parseInt(betInput.value, 10) || 0;
+  betInput.classList.toggle('bigBet', isBigBet(stake));
+  if (isBigBet(stake)) betHint.textContent = '⚠ Grosse mise : vous risquez de perdre ' + Math.min(stake, myScore()) + ' points sur ' + myScore() + '.';
+});
 confirmDecisionButton.addEventListener('click', () => {
-  socket.emit('set-decision', { team: myTeam, joker: decisionJokerOn, bet: parseInt(betInput.value, 10) || 0 }, (res) => {
+  const stake = parseInt(betInput.value, 10) || 0;
+  if (isBigBet(stake) && !window.confirm('Miser ' + Math.min(stake, myScore()) + ' points sur ' + myScore() + ' ? Vous les perdez si la réponse est fausse.')) return;
+  socket.emit('set-decision', { team: myTeam, joker: decisionJokerOn, bet: stake }, (res) => {
     if (res && res.ok) {
       decisionSent = true;
       decisionJokerOn = res.decision.joker;

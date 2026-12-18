@@ -126,6 +126,11 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
   telephones ne recoivent alors ni l'enonce ni les medias. Evenements : `set-decision` (telephone, public),
   `reveal-question` (animateur ou minuteur `decisionSeconds`), `close-question`.
 - Eliminatoire : `adjust-life` ; mort subite : `release-hold`.
+- Options : `revealWhenAllDecided` (defaut oui : la question est revelee 2 s apres que toutes les equipes ont
+  decide, `revealAt` dans l'etat), `catchup.visible` (le telephone voit le retard sur la moyenne, sinon bonus discret).
+- Bilan de fin d'epreuve : `scoreboardVisible = { type: 'recap', rows }` (gain, bonnes reponses, paris, vies),
+  affiche sur le display au retour au menu.
+- Telephone : l'equipe est conservee au rechargement ; confirmation avant une grosse mise (>= 3 et > moitie du score).
 - Les telephones et le display ne recoivent plus `host_note`, `hint` ni `qcm_correct_index` (etat filtre par role
   dans `currentForClient`).
 

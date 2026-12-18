@@ -43,6 +43,7 @@ function normalizeModeSettings(raw, responseType) {
     timeWindow: toInt(src.timeWindow, 5, 600, 30),        // timecounts : duree (s) si l'epreuve n'a pas de minuteur
     penalty: toInt(src.penalty, 0, 1000, 5),               // bestwins : points perdus par mauvaise reponse
     decisionSeconds: toInt(src.decisionSeconds, 0, 300, 20), // joker/pari : duree de la phase de decision (0 = l'animateur revele a la main)
+    revealWhenAllDecided: src.revealWhenAllDecided === undefined ? true : !!src.revealWhenAllDecided, // joker/pari : revele des que toutes les equipes ont choisi
     rank1: toInt(src.rank1, 0, 1000, 10),                  // ranking
     rank2: toInt(src.rank2, 0, 1000, 6),
     rankOthers: toInt(src.rankOthers, 0, 1000, 3),
@@ -62,7 +63,8 @@ function normalizeModeSettings(raw, responseType) {
     catchup: {
       enabled: !!catchup.enabled,
       maxBonusPct: toInt(catchup.maxBonusPct, 0, 300, 50),
-      onlyLast: !!catchup.onlyLast
+      onlyLast: !!catchup.onlyLast,
+      visible: catchup.visible === undefined ? true : !!catchup.visible // montre (ou non) le bonus aux equipes sur leur telephone
     }
   };
 }

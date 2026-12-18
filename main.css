@@ -1874,3 +1874,6 @@ body.mode-display .modePanel .modeTeaser{ font-size:34px; }
 body.mode-display .modePanel .modeHead, body.mode-display .modePanel .modeChip{ font-size:18px; }
 .questionText.questionAnnounce{ font-size:2.4em; text-align:center; opacity:.95; }
 body.mode-display .modePanel .modeTeaser, body.mode-display .modePanel .modeHelp{ display:none; }
+#atelierModal .atPreview.atPhone .atPvQ{ font-size:22px; }
+.displayScoreboardRow.recapRow span{ font-weight:600; }
+.displayScoreboardRow.recapTop{ font-size:1.25em; font-weight:800; }
