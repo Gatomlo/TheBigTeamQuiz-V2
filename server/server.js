@@ -1536,6 +1536,7 @@ function scoreCorrect(team, info, opts) {
       catchupMult: gm.catchupMultiplier(s, game.mode.catchupScores, team)
     });
   }
+  if (s.bet && s.bet.enabled && !dec.bet) gain = null; // epreuve avec paris : sans mise, pas de points
   if (dec.bet) {
     // Pari : une bonne reponse rapporte uniquement la mise (pas les points de la question en plus).
     if (scored) { bonus = dec.bet; gain = null; q.betResults[team] = { stake: dec.bet, won: true }; }

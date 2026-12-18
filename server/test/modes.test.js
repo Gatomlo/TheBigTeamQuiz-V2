@@ -147,8 +147,8 @@ test('joker + pari : annonce sans enonce, choix secrets, gains et pertes', async
   assert.equal(ctl.latest.game.current.mode.teams.A.jokersLeft, 0, 'joker consomme');
   answer('A', 1); answer('B', 0); answer('C', 1);
   const s = await until(ctl, (st) => Object.keys(st.game.validations).length === 3, 'validations');
-  // A : pari gagne = seule la mise (+5, pas les points de la question ni le joker) -> 25 ; B : mise de 20 perdue -> 0 ; C : 10 -> 30
-  assert.deepEqual([s.teamScores.A, s.teamScores.B, s.teamScores.C], [25, 0, 30]);
+  // A : pari gagne = seule la mise (+5, pas les points de la question ni le joker) -> 25 ; B : mise de 20 perdue -> 0 ; C sans mise : 0 -> 20
+  assert.deepEqual([s.teamScores.A, s.teamScores.B, s.teamScores.C], [25, 0, 20]);
   // 2e question : A n'a plus de joker (1 par scenario), la demande est ignoree
   ctl.emit('next-question');
   await until(ctl, (st) => st.game.current.questionIndex === 1 && st.game.current.mode.phase === 'announce', 'question 2');
@@ -410,12 +410,12 @@ test('option hideNote : la note sous la bonne reponse n\'est plus envoyee au dis
   assert.equal(sd.game.current.mode.settings.hidePanel, true);
 });
 
-test('pari : une bonne reponse ne rapporte que la mise ; sans pari, les points normaux', async () => {
+test('pari : une bonne reponse ne rapporte que la mise ; sans mise, aucun point', async () => {
   await setup({ mode_settings: { mode: 'allfriends', bet: { enabled: true }, decisionSeconds: 0, revealWhenAllDecided: false }, questions: [qcm('Q1', 1, { teaser: 'T' })], scores: { A: 20, B: 20, C: 20 }, points: 10 });
   await ack(phone, 'set-decision', { team: 'A', bet: 10 });
   ctl.emit('reveal-question');
   await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revele');
   answer('A', 1); answer('B', 1);
   await until(ctl, (s) => s.game.validations.A && s.game.validations.B, 'validations');
-  assert.deepEqual([ctl.latest.teamScores.A, ctl.latest.teamScores.B], [30, 30]); // A : +10 (mise seule) ; B sans pari : +10 (points normaux)
+  assert.deepEqual([ctl.latest.teamScores.A, ctl.latest.teamScores.B], [30, 20]); // A : +10 (mise seule) ; B sans mise : 0
 });

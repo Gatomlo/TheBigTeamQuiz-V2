@@ -672,9 +672,9 @@ function renderAnnounceBlock(game, mode) {
     : '🃏 Plus de joker disponible';
   betRow.hidden = !s.bet.enabled || out;
   if (!isBigBet(parseInt(betInput.value, 10) || 0)) betHint.textContent = latestState.scoresHidden
-    ? 'Scores masqués : misez librement (minimum 1 point) : vous gagnez votre mise si vous avez juste (sans les points de la question), vous la perdez sinon. 0 = pas de pari.'
+    ? 'Scores masqués : misez librement (minimum 1 point) : vous gagnez votre mise si vous avez juste (sans les points de la question), vous la perdez sinon. 0 = pas de pari (et aucun point si vous avez juste).'
     : score > 0
-    ? 'Mise libre de 1 à ' + score + ' points : vous gagnez votre mise si vous avez juste (sans les points de la question), vous la perdez sinon. 0 = pas de pari.'
+    ? 'Mise libre de 1 à ' + score + ' points : vous gagnez votre mise si vous avez juste (sans les points de la question), vous la perdez sinon. 0 = pas de pari (et aucun point si vous avez juste).'
     : "Vous n'avez pas encore de points : mise gratuite de 1 point possible.";
   confirmDecisionButton.hidden = out;
   if (out) decisionStatus.textContent = 'Votre équipe est éliminée : vous suivez la suite en spectateur.';

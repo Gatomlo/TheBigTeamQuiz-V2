@@ -25,7 +25,7 @@ Un scénario peut mêler les modalités **d'une manche à l'autre** (une épreuv
 
 ## Modificateurs (cumulables)
 - `joker` : `{enabled, multiplier (1–10, déf. 2), count (1–20, déf. 1), scope: "scenario"|"epreuve"}` — l'équipe peut doubler (ou plus) une question. **Nécessite `teaser`** sur chaque question.
-- `bet` (pari) : `{enabled}` — chaque équipe mise après l'annonce ; minimum 1 point ; si juste, l’équipe gagne **uniquement sa mise** (pas les points de la question en plus, ni le joker) ; si faux, elle la perd. **Nécessite `teaser`.**
+- `bet` (pari) : `{enabled}` — chaque équipe mise après l'annonce ; minimum 1 point ; si juste, l’équipe gagne **uniquement sa mise** (pas les points de la question en plus, ni le joker) ; si faux, elle la perd ; **sans mise, aucun point même si juste**. **Nécessite `teaser`.**
 - `elimination` : `{enabled, lives (1–10), bonus}` — vies ; la dernière équipe en jeu gagne `bonus`.
 - `chain` : `{enabled, cap (2–10)}` — bonnes réponses consécutives = multiplicateur croissant jusqu'à `cap`.
 - `catchup` (rattrapage) : `{enabled, maxBonusPct (0–300), onlyLast, visible}` — bonus pour les équipes en retard.
