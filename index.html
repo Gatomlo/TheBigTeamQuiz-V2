@@ -130,6 +130,7 @@
         </div>
         <div id="scenarioBar" class="sbscenario">
           <select id="scenarioSelect" class="form-select form-select-sm" aria-label="Scénario"></select>
+          <div id="scenarioSelectDesc" class="scenarioSelectDesc" hidden></div>
           <div id="scenarioBarButtons">
             <button id="launchScenarioButton" type="button" class="btn btn-primary btn-sm">Lancer</button>
             <button id="showEpreuveMenuButton" type="button" class="btn btn-outline-primary btn-sm" hidden>Épreuves</button>
@@ -830,6 +831,8 @@
                 <div class="atPad atBorderBottom">
                   <label class="atLbl atFirst" for="scenarioNameInput">Nom du scénario</label>
                   <input type="text" class="form-control form-control-sm" id="scenarioNameInput">
+                  <label class="atLbl" for="scenarioDescriptionInput">Descriptif <small>(pour choisir le scénario : visible de l'animateur, jamais des joueurs)</small></label>
+                  <textarea class="form-control form-control-sm" id="scenarioDescriptionInput" rows="2" maxlength="500" placeholder="Ex. : Soirée familiale de 1 h 15, 5 manches, du plus facile au plus piégeux."></textarea>
                 </div>
                 <h3 class="atSecTitle">Déroulé</h3>
                 <ol id="atScOrder" class="atOrder"></ol>

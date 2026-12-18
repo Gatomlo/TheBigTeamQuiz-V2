@@ -163,6 +163,9 @@ def validate(path):
         if not isinstance(s, dict) or not isinstance(s.get('name'), str) or not s['name'].strip(): r.err(w, 'nom obligatoire'); continue
         w = f'scénario « {s["name"]} »'
         if s['name'] in sc_names: r.err(w, 'nom en double')
+        sd = s.get('description')
+        if sd is None or not str(sd).strip(): r.warn(w, 'pas de descriptif (« description ») : une phrase pour reconnaître le scénario dans la liste')
+        elif not isinstance(sd, str) or len(sd) > 500: r.err(w, 'description : texte de 500 caractères maximum')
         sc_names.add(s['name'])
         vs = s.get('vote_settings')
         if vs is not None and not isinstance(vs, dict): r.err(w, 'vote_settings doit être un objet')

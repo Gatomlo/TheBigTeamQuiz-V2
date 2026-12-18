@@ -148,3 +148,19 @@ test('descriptif d\'epreuve : API, export/import et mise a jour', async () => {
   assert.deepEqual(r.epreuves.replaced, ['Lekeldesmichels']);
   assert.match((await api('GET', '/api/epreuves')).find((e) => e.id === id).description, /Michel/);
 });
+
+test('descriptif de scenario : API, export/import, mise a jour', async () => {
+  const { id: e1 } = await api('POST', '/api/epreuves', { name: 'EpDesc', response_type: 'qcm' });
+  const { id } = await api('POST', '/api/scenarios', { name: 'ScDesc', description: ' Soiree familiale de 1 h 15 ', epreuves: [{ epreuve_id: e1 }] });
+  const get = async () => (await api('GET', '/api/scenarios')).find((s) => s.id === id);
+  assert.equal((await get()).description, 'Soiree familiale de 1 h 15');
+  await api('PUT', `/api/scenarios/${id}`, { name: 'ScDesc', epreuves: [{ epreuve_id: e1 }] }); // ancien client : conserve
+  assert.match((await get()).description, /familiale/);
+  const zip = Buffer.from(await (await fetch(base + `/api/export?scenarios=${id}`)).arrayBuffer());
+  assert.match(JSON.parse(readZip(zip).get('quiz.json').read().toString()).scenarios[0].description, /familiale/);
+  await api('PUT', `/api/scenarios/${id}`, { name: 'ScDesc', description: '', epreuves: [{ epreuve_id: e1 }] });
+  assert.equal((await get()).description, null);
+  const r = await importRaw(zip, '?conflict=replace');
+  assert.deepEqual(r.scenarios.replaced, ['ScDesc']);
+  assert.match((await get()).description, /familiale/);
+});

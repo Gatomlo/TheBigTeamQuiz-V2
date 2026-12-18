@@ -153,6 +153,7 @@ db.exec('CREATE TABLE IF NOT EXISTS game_snapshot (id INTEGER PRIMARY KEY CHECK 
 db.exec(`CREATE TABLE IF NOT EXISTS fx_library (
   key TEXT PRIMARY KEY, name TEXT NOT NULL, media TEXT, sound TEXT, animation TEXT, jingle TEXT, duration INTEGER NOT NULL DEFAULT 4000, caption TEXT
 )`); // effets d'ecran personnalises (voir fx.js)
+ensureColumn('scenarios', 'description', 'TEXT'); // petit descriptif pour choisir le scenario (animateur seulement)
 ensureColumn('scenarios', 'fx_rules', 'TEXT'); // JSON : effets automatiques du scenario (voir fx.js normalizeRules)
 ensureColumn('epreuves', 'timer_enabled', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('epreuves', 'timer_seconds', 'INTEGER NOT NULL DEFAULT 30');
@@ -406,8 +407,8 @@ app.post('/api/epreuves/:id/questions/reorder', (req, res) => {
 // ---- Scenarios ----
 const listScenariosStmt = db.prepare('SELECT * FROM scenarios ORDER BY id');
 const getScenarioStmt = db.prepare('SELECT * FROM scenarios WHERE id=?');
-const insertScenarioStmt = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings, fx_rules) VALUES (?, ?, ?, ?)');
-const updateScenarioStmt = db.prepare('UPDATE scenarios SET name=?, show_menu_on_display=?, vote_settings=?, fx_rules=? WHERE id=?');
+const insertScenarioStmt = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings, fx_rules, description) VALUES (?, ?, ?, ?, ?)');
+const updateScenarioStmt = db.prepare('UPDATE scenarios SET name=?, show_menu_on_display=?, vote_settings=?, fx_rules=?, description=? WHERE id=?');
 const deleteScenarioStmt = db.prepare('DELETE FROM scenarios WHERE id=?');
 const deleteScenarioEpreuvesStmt = db.prepare('DELETE FROM scenario_epreuves WHERE scenario_id=?');
 const insertScenarioEpreuveStmt = db.prepare('INSERT INTO scenario_epreuves (scenario_id, epreuve_id, order_index, response_type_override, default_points_override, mode_override) VALUES (?,?,?,?,?,?)');
@@ -464,9 +465,9 @@ app.get('/api/scenarios', (req, res) => {
 });
 
 app.post('/api/scenarios', (req, res) => {
-  const { name, epreuves, show_menu_on_display, vote_settings, fx_rules } = req.body || {};
+  const { name, epreuves, show_menu_on_display, vote_settings, fx_rules, description } = req.body || {};
   if (!name) return res.status(400).json({ error: 'invalid' });
-  const id = insertScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(vote_settings)), JSON.stringify(fxMod.normalizeRules(fx_rules))).lastInsertRowid;
+  const id = insertScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(vote_settings)), JSON.stringify(fxMod.normalizeRules(fx_rules)), cleanDescription(description)).lastInsertRowid;
   (epreuves || []).forEach((e, i) => {
     insertScenarioEpreuveStmt.run(id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override));
   });
@@ -474,12 +475,12 @@ app.post('/api/scenarios', (req, res) => {
 });
 
 app.put('/api/scenarios/:id', (req, res) => {
-  const { name, epreuves, show_menu_on_display, vote_settings, fx_rules } = req.body || {};
+  const { name, epreuves, show_menu_on_display, vote_settings, fx_rules, description } = req.body || {};
   // Sans vote_settings dans la requete (ancien client), on conserve les reglages existants.
   const existing = getScenarioStmt.get(req.params.id);
   const voteJson = JSON.stringify(normalizeVoteSettings(vote_settings !== undefined ? vote_settings : (existing && existing.vote_settings)));
   const fxJson = JSON.stringify(fxMod.normalizeRules(fx_rules !== undefined ? fx_rules : (existing && existing.fx_rules)));
-  updateScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, voteJson, fxJson, req.params.id);
+  updateScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, voteJson, fxJson, description === undefined ? ((existing && existing.description) || null) : cleanDescription(description), req.params.id);
   deleteScenarioEpreuvesStmt.run(req.params.id);
   (epreuves || []).forEach((e, i) => {
     insertScenarioEpreuveStmt.run(req.params.id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override));
@@ -1307,7 +1308,7 @@ function loadScenarioIntoMemory(scenarioId) {
     mode_settings: gm.mergeModeSettings(link.epreuve_mode_settings, link.mode_override, link.response_type_override || link.epreuve_response_type),
     questions: listQuestionsForEpreuveStmt.all(link.epreuve_id).map(parseQuestionRow)
   }));
-  return { id: scenario.id, name: scenario.name, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: normalizeVoteSettings(scenario.vote_settings), fx: fxMod.normalizeRules(scenario.fx_rules), epreuves };
+  return { id: scenario.id, name: scenario.name, description: scenario.description || null, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: normalizeVoteSettings(scenario.vote_settings), fx: fxMod.normalizeRules(scenario.fx_rules), epreuves };
 }
 
 function currentQuestionInfo() {
@@ -1942,6 +1943,7 @@ function currentState(includeSecret, forDisplay) {
     game: {
       hasScenario: !!game.scenario,
       scenarioName: game.scenario ? game.scenario.name : null,
+      scenarioDescription: includeSecret && game.scenario ? game.scenario.description || null : null,
       voteSettings: game.scenario ? game.scenario.vote_settings : null,
       showMenuOnDisplay: !!game.showMenuOnDisplay,
       fxEnabled: !!(game.scenario && game.scenario.fx && game.scenario.fx.enabled),

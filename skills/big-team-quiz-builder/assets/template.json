@@ -27,6 +27,7 @@
   "scenarios": [
     {
       "name": "Exemple – Soirée courte",
+      "description": "Soirée courte et conviviale : une seule manche d'échauffement pour tester la plateforme.",
       "show_menu_on_display": true,
       "vote_settings": { "auto": false, "count": 0, "duration": 30, "live": false, "autoLaunch": false },
       "fx_rules": { "enabled": true, "phones": false, "rules": [

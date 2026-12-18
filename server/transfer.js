@@ -87,7 +87,7 @@ function create(deps) {
     const doc = {
       format: FORMAT, version: 1, exported_at: new Date().toISOString(), epreuves, fx: fxLib,
       scenarios: scenarios.map((s) => ({
-        name: s.name, show_menu_on_display: !!s.show_menu_on_display, vote_settings: normalizeVoteSettings(s.vote_settings), fx_rules: scenarioFx[s.id],
+        name: s.name, description: s.description || null, show_menu_on_display: !!s.show_menu_on_display, vote_settings: normalizeVoteSettings(s.vote_settings), fx_rules: scenarioFx[s.id],
         epreuves: linkRows[s.id].map((l) => ({
           name: l.epreuve_name, response_type_override: l.response_type_override, default_points_override: l.default_points_override,
           mode_override: gm.sanitizeOverride(l.mode_override)
@@ -220,7 +220,7 @@ function create(deps) {
         if (!e || !str(e.name, 200)) { report.warnings.push('Epreuve sans nom ignoree.'); return; }
         resolveEp(e.name, false);
       });
-      const insSc = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings, fx_rules) VALUES (?,?,?,?)');
+      const insSc = db.prepare('INSERT INTO scenarios (name, show_menu_on_display, vote_settings, fx_rules, description) VALUES (?,?,?,?,?)');
       const insLink = db.prepare('INSERT INTO scenario_epreuves (scenario_id, epreuve_id, order_index, response_type_override, default_points_override, mode_override) VALUES (?,?,?,?,?,?)');
       (doc.scenarios || []).forEach((s) => {
         if (!s || !str(s.name, 200)) { report.warnings.push('Scenario sans nom ignore.'); return; }
@@ -240,11 +240,11 @@ function create(deps) {
           let sid;
           if (replacing) {
             sid = taken.id;
-            db.prepare('UPDATE scenarios SET show_menu_on_display=?, vote_settings=?, fx_rules=? WHERE id=?')
-              .run(s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules)), sid);
+            db.prepare('UPDATE scenarios SET show_menu_on_display=?, vote_settings=?, fx_rules=?, description=? WHERE id=?')
+              .run(s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules)), str(s.description, 500), sid);
             db.prepare('DELETE FROM scenario_epreuves WHERE scenario_id = ?').run(sid);
           } else {
-            sid = Number(insSc.run(finalName, s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules))).lastInsertRowid);
+            sid = Number(insSc.run(finalName, s.show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(s.vote_settings)), JSON.stringify(fx.normalizeRules(s.fx_rules)), str(s.description, 500)).lastInsertRowid);
           }
           links.forEach(({ id, l }, i) => {
             const ov = gm.sanitizeOverride(l.mode_override);

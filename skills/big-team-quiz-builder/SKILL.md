@@ -120,14 +120,16 @@ Les réglages globaux de l'interview (ton, modalité, médias, niveau) ne sont q
 
 Présente ces fiches dans le plan à valider (un tableau, une ligne par manche) et applique-les strictement à la rédaction : une manche « uniquement audio » ne contient aucune question texte seule ; une manche « cocasse et originale » évite les classiques. Le validateur et l'aperçu ne vérifient pas le ton : relis chaque manche contre sa fiche avant de livrer.
 
-## Descriptif de chaque épreuve
+## Descriptifs (épreuves et scénario)
+Le **scénario** a aussi un `description` : 1-2 phrases pour le reconnaître dans la liste (public, durée, ambiance, fil conducteur). Écris-le toujours, et propose-le quand il manque.
+
 Chaque épreuve a un champ `description` (1-2 phrases, ≤ 500 car.) qui aide l'animateur à choisir dans ses listes : le **principe** et la **particularité** (« Blind test : la réponse est toujours le prénom d'un Michel célèbre. », « Quatre indices de plus en plus faciles, une seule réponse par équipe »). Renseigne-le **toujours** à la création, et pour les épreuves existantes qui n'en ont pas lors d'une complétion. Ce n'est ni la consigne d'animation (`host_note`) ni un spoiler : pas de réponses dedans.
 
 ## Modifier ou compléter un quiz existant (archive fournie)
 Quand l'utilisateur fournit un ZIP/`quiz.json` d'épreuve ou de scénario (export de l'Atelier, ou ancien livrable) pour le corriger, l'enrichir ou combler des manques, **ne repars pas de zéro** : modifie l'existant. Le « Mettre à jour » de l'import remplace l'épreuve en entier (questions comprises), donc tout ce que tu omets est perdu.
 
 1. **Audit** : `python3 scripts/audit_quiz.py <fichier> --extract <dossier neuf> --json manques.json` dézippe l'archive et dresse l'état des lieux : par épreuve, ce qui manque (réponse attendue en buzzer/direct, bonne option QCM, annonce `teaser` si joker/pari, fichiers absents) et les champs facultatifs vides (`hint`, anecdote). Ajoute `--all` pour les lister question par question.
-2. **Demander ce qu'on complète** (AskUserQuestion) si ce n'est pas dit : réponses/bonnes options manquantes, anecdotes, indices, annonces, **descriptifs d'épreuve**, médias, nouvelles questions, ou tout. **Signale toujours les épreuves sans `description`** (l'audit les compte) et propose d'écrire un texte de présentation pour chacune : 1-2 phrases, tirées du contenu réel des questions (principe, thème, particularité, mode), sans spoiler. Présente les textes proposés dans le compte rendu pour relecture. Proposer des compléments sans en imposer : l'utilisateur garde la main sur ce qu'il avait écrit.
+2. **Demander ce qu'on complète** (AskUserQuestion) si ce n'est pas dit : réponses/bonnes options manquantes, anecdotes, indices, annonces, **descriptifs d'épreuve**, médias, nouvelles questions, ou tout. **Signale toujours les épreuves et scénarios sans `description`** (l'audit les compte) et propose d'écrire un texte de présentation pour chacun : 1-2 phrases, tirées du contenu réel des questions (principe, thème, particularité, mode), sans spoiler. Présente les textes proposés dans le compte rendu pour relecture. Proposer des compléments sans en imposer : l'utilisateur garde la main sur ce qu'il avait écrit.
 3. **Compléter sur place** dans `<dossier>/quiz.json`, en suivant les règles :
    - **Ne modifie jamais** un énoncé, un nom d'épreuve/scénario, l'ordre des questions, ni un champ déjà renseigné, sauf demande explicite (les noms servent de clé à l'import : un nom changé = nouvelle épreuve).
    - Ne remplis que les champs vides. Une réponse que tu déduis (buzzer/direct → `host_note`, QCM → bonne option) doit être **exacte et vérifiable** ; si tu n'es pas sûr, laisse vide et signale-le dans la liste des doutes plutôt que d'inventer.

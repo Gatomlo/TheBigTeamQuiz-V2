@@ -52,11 +52,12 @@ Pour un buzzer ou une réponse directe, la bonne réponse n'a pas de champ dédi
 
 ## Scénario
 ```json
-{ "name": "Soirée Culture G", "show_menu_on_display": true,
+{ "name": "Soirée Culture G", "description": "Soirée de 1 h 15 en 5 manches, du plus facile au plus piégeux.", "show_menu_on_display": true,
   "vote_settings": { "auto": false, "count": 0, "duration": 30, "live": false, "autoLaunch": false },
   "fx_rules": { "enabled": true, "phones": false, "rules": [ { "event": "first-correct", "fx": "confetti", "caption": "🎉 {team} !", "epreuve": null } ] },
   "epreuves": [ { "name": "Géographie", "response_type_override": null, "default_points_override": null, "mode_override": null } ] }
 ```
+- `description` (≤ 500 car.) : petit texte pour choisir le scénario dans la liste de l'animateur (durée, ambiance, public, particularité). **Toujours le renseigner.**
 - `epreuves[].name` doit correspondre à une épreuve de l'archive (ou déjà présente sur la plateforme) ; l'ordre de la liste = ordre de jeu. Une même épreuve peut apparaître plusieurs fois.
 - `mode_override` : sous-ensemble de `mode_settings` qui remplace celui de l'épreuve pour ce scénario seulement (ex. `{"bet": {"enabled": true}}`).
 - `vote_settings` : `auto` (vote automatique après chaque épreuve), `count` (0–8 options, 0 = toutes), `duration` (0–600 s, 0 = clôture manuelle), `live` (votes visibles en direct), `autoLaunch` (lance l'épreuve gagnante).

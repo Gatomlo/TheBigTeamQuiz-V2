@@ -1155,6 +1155,7 @@ function renderCrumb(state){
   $('#crumbS').text(sub);
   renderModeBadges(state);
   renderBuzzerAvailability(state);
+  $('#sidebarScenarioName').attr('title', (game && game.scenarioDescription) || '');
   $('#sidebarScenarioName').text((game && game.scenarioName) || (game && game.hasScenario ? 'Scénario en cours' : 'Aucun scénario lancé'));
 }
 
@@ -2128,15 +2129,21 @@ $(document).on('click', '.validateAnswerBtn', function(){
   if(buzzSocket) buzzSocket.emit('validate-answer', { team: team, correct: correct });
 });
 
+function showScenarioSelectDesc(){
+  var d = $('#scenarioSelect option:selected').data('desc') || '';
+  $('#scenarioSelectDesc').text(d).prop('hidden', !d);
+}
+$('#scenarioSelect').on('change', showScenarioSelectDesc);
 function loadScenariosList(){
   fetch(BUZZ_SERVER_URL + '/api/scenarios').then(function(r){ return r.json(); }).then(function(scenarios){
     var $select = $('#scenarioSelect');
     var currentVal = $select.val();
     $select.html('');
     scenarios.forEach(function(s){
-      $select.append('<option value="' + s.id + '">' + s.name + '</option>');
+      $select.append($('<option></option>').attr({ value: s.id, title: s.description || '' }).text(s.name).data('desc', s.description || ''));
     });
     if(currentVal) $select.val(currentVal);
+    showScenarioSelectDesc();
   });
 }
 if(APP_MODE === 'control') loadScenariosList();
@@ -3125,6 +3132,7 @@ function selectScenario(id){
   renderScenarioSelect();
   if(!scenario){ renderScenarioLibrary(); return; }
   $('#scenarioNameInput').val(scenario.name);
+  $('#scenarioDescriptionInput').val(scenario.description || '');
   $('#scenarioShowMenuOnDisplayInput').prop('checked', scenario.show_menu_on_display !== 0);
   fillScenarioVoteForm(scenario.vote_settings);
   fillScenarioFxForm(scenario.fx_rules);
@@ -3135,7 +3143,7 @@ function selectScenario(id){
 }
 function renderScenarioSelect(){
   $('#atScSelect').html(currentScenarios.map(function(s){
-    return '<option value="' + s.id + '"' + (s.id === currentScenarioId ? ' selected' : '') + '>' + escapeHtml(s.name) + '</option>';
+    return '<option value="' + s.id + '"' + (s.id === currentScenarioId ? ' selected' : '') + ' title="' + escapeHtml(s.description || '') + '">' + escapeHtml(s.name) + '</option>';
   }).join('')).prop('disabled', !currentScenarios.length);
 }
 $('#atScSelect').on('change', function(){
@@ -3320,6 +3328,7 @@ function renderScenarioSummary(){
 // ---- Enregistrement automatique du scenario ----
 function scenarioPayload(){
   return { name: $('#scenarioNameInput').val().trim() || 'Sans nom',
+    description: $('#scenarioDescriptionInput').val().trim(),
     show_menu_on_display: $('#scenarioShowMenuOnDisplayInput').is(':checked'),
     vote_settings: readScenarioVoteForm(),
     fx_rules: readScenarioFxForm(),
@@ -3331,6 +3340,7 @@ function onScenarioChanged(){
   var scenario = curScenario(); if(!scenario) return;
   var payload = scenarioPayload();
   scenario.name = payload.name;
+  scenario.description = payload.description;
   scenario.show_menu_on_display = payload.show_menu_on_display ? 1 : 0;
   scenario.vote_settings = payload.vote_settings;
   scenario.fx_rules = payload.fx_rules;
@@ -3341,6 +3351,7 @@ function onScenarioChanged(){
     return atApi('PUT', '/api/scenarios/' + id, payload).then(function(){ loadScenariosList(); });
   });
 }
+$('#scenarioDescriptionInput').on('input', onScenarioChanged);
 $('#scenarioNameInput').on('input', function(){
   var scenario = curScenario(); if(!scenario) return;
   scenario.name = $(this).val().trim() || 'Sans nom';

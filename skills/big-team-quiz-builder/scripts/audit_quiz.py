@@ -52,6 +52,8 @@ def audit(doc, root):
                 c['missing'][key] = c['missing'].get(key, 0) + 1
             if miss: gaps.append({'epreuve': e.get('name'), 'question': i, 'text': (q.get('text') or '')[:80], 'missing': miss})
         stats.append(c)
+    for s in doc.get('scenarios', []):
+        if not (s.get('description') or '').strip(): stats.append({'name': s.get('name'), 'type': 'scénario', 'questions': 0, 'missing': {'description (scénario)': 1}})
     return gaps, stats
 
 def main():

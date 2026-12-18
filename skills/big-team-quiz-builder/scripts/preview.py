@@ -43,6 +43,7 @@ def main():
     eps = {e['name']: e for e in doc.get('epreuves', []) if isinstance(e, dict) and e.get('name')}
     for s in doc.get('scenarios', []):
         L += [f'# Scénario : {s["name"]}', '']
+        if s.get('description'): L += [f'**{s["description"]}**', '']
         L += ['| # | Épreuve | Type | Mode / enjeux | Questions | Points |', '|---|---|---|---|---|---|']
         total_q = total_pts = 0
         for i, l in enumerate(s.get('epreuves', []), 1):
