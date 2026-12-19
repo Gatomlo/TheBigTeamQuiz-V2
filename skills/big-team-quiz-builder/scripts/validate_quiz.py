@@ -172,6 +172,12 @@ def validate(path):
         sc_names.add(s['name'])
         vs = s.get('vote_settings')
         if vs is not None and not isinstance(vs, dict): r.err(w, 'vote_settings doit être un objet')
+        ap = vs.get('autopilot') if isinstance(vs, dict) else None
+        if ap is not None and not isinstance(ap, dict): r.err(w, 'vote_settings.autopilot doit être un objet'); ap = None
+        auto_on = bool(ap and ap.get('enabled'))
+        if ap:
+            for key, lo, hi in (('readySeconds', 0, 600), ('questionSeconds', 3, 300), ('revealSeconds', 1, 60), ('recapSeconds', 1, 120), ('decisionSeconds', 5, 120)):
+                if ap.get(key) is not None and (not isint(ap[key]) or not lo <= ap[key] <= hi): r.err(w, f'autopilot.{key} : entier de {lo} à {hi}')
         links = s.get('epreuves') or []
         if not links: r.err(w, 'aucune épreuve')
         for k, l in enumerate(links):
@@ -180,6 +186,9 @@ def validate(path):
                 r.warn(lw, f'épreuve « {l.get("name") if isinstance(l, dict) else l} » absente de l\'archive (doit déjà exister sur la plateforme)'); continue
             if l.get('response_type_override') not in (None, *TYPES): r.err(lw, 'response_type_override invalide')
             eff_type = l.get('response_type_override') or names[l['name']].get('response_type', 'buzzer')
+            if auto_on:
+                if eff_type != 'qcm': r.err(lw, 'scénario autonome (autopilot) : seules les épreuves QCM sont jouables sans animateur')
+                if not str(names[l['name']].get('description') or '').strip(): r.warn(lw, 'scénario autonome : pas de description d\'épreuve (c\'est l\'explication affichée aux joueurs)')
             for key, mx in (('duration_override', 600), ('pick_count', 500)):
                 if l.get(key) is not None and (not isint(l[key]) or not 1 <= l[key] <= mx): r.err(lw, f'{key} : entier de 1 à {mx} (ou null)')
             pc = l.get('pick_count')

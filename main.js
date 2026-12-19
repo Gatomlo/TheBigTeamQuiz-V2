@@ -1472,6 +1472,58 @@ function renderDisplayVote(state){
   $('#displayVoteCountdown').text(isOpen && left !== null ? left : '').toggleClass('urgent', isOpen && left !== null && left <= 5);
 }
 
+// ---- Scenario autonome : ecran d'attente « Pret ? » (display) et panneau de reprise en main (gestionnaire) ----
+var displayAutoQrBuilt = false;
+function autoSecondsLeft(ts){ return ts ? Math.max(0, Math.ceil((ts - Date.now()) / 1000)) : null; }
+function renderDisplayAuto(state){
+  if(APP_MODE !== 'display') return;
+  var auto = state.game && state.game.auto;
+  var $o = $('#displayAutoOverlay');
+  if(!auto || (auto.phase !== 'lobby' && auto.phase !== 'intro')){ $o.prop('hidden', true); return; }
+  $o.prop('hidden', false);
+  var cur = state.game.current;
+  var lobby = auto.phase === 'lobby';
+  $('#displayAutoTitle').text(lobby ? (state.game.scenarioName || 'La partie va commencer !') : (cur ? cur.epreuveName : ''));
+  $('#displayAutoText').text(lobby
+    ? 'Scannez le QR code avec votre téléphone, créez ou rejoignez votre équipe, puis appuyez sur « Prêts » quand vous voulez commencer. Le jeu se déroule tout seul !'
+    : ((cur && cur.epreuveDescription) || 'Lisez les explications puis appuyez sur « Prêts » sur votre téléphone.'));
+  if(lobby && !displayAutoQrBuilt){
+    $('#displayAutoQr').html('');
+    new QRCode(document.getElementById('displayAutoQr'), { text: BUZZ_SERVER_URL, width: 200, height: 200 });
+    displayAutoQrBuilt = true;
+  }
+  $('#displayAutoQr').prop('hidden', !lobby);
+  var teamsHtml = (state.teams || []).map(function(t){
+    var ready = auto.ready.indexOf(t) !== -1;
+    return '<span class="displayAutoTeam' + (ready ? ' isReady' : '') + '">' + (ready ? '✔ ' : '… ') + escapeHtml(t) + '</span>';
+  }).join('');
+  if($('#displayAutoTeams').data('k') !== teamsHtml){ $('#displayAutoTeams').html(teamsHtml).data('k', teamsHtml); }
+  var left = autoSecondsLeft(auto.endsAt);
+  $('#displayAutoCountdown').text(auto.paused ? '⏸' : (auto.readyAll ? '✔' : (left !== null ? left : ''))).toggleClass('urgent', !auto.paused && left !== null && left <= 5);
+  var total = (state.teams || []).length;
+  $('#displayAutoFooter').text(auto.paused ? 'Jeu en pause' : (auto.readyAll ? 'Tout le monde est prêt !' : (total ? auto.ready.length + ' / ' + total + ' équipes prêtes' : 'En attente des équipes…')));
+}
+function renderAutoControl(state){
+  if(APP_MODE !== 'control') return;
+  var auto = state.game && state.game.auto;
+  var $p = $('#autoPanel');
+  if(!auto){ $p.prop('hidden', true); return; }
+  $p.prop('hidden', false);
+  $('#controlMenuHint').prop('hidden', true);
+  var labels = { lobby: 'Attente des équipes avant le début', intro: 'Présentation de l\'épreuve · attente des équipes', play: 'Épreuve en cours', recap: 'Bilan de l\'épreuve' };
+  var total = (state.teams || []).length;
+  var txt = (labels[auto.phase] || '') + ((auto.phase === 'lobby' || auto.phase === 'intro') ? ' · ' + auto.ready.length + ' / ' + total + ' prêtes' : '') + (auto.paused ? ' · ⏸ en pause' : '');
+  $('#autoPanelStatus').text(txt);
+  var left = autoSecondsLeft(auto.endsAt || auto.nextAt);
+  $('#autoCountdown').text(auto.paused ? '⏸' : (left !== null ? left + ' s' : ''));
+  $('#autoPauseButton').text(auto.paused ? '▶ Reprendre' : '⏸ Suspendre');
+}
+$(document).on('click', '#autoPauseButton', function(){ buzzSocket.emit(lastBuzzState && lastBuzzState.game.auto && lastBuzzState.game.auto.paused ? 'auto-resume' : 'auto-pause'); });
+$(document).on('click', '#autoSkipButton', function(){ buzzSocket.emit('auto-skip'); });
+$(document).on('click', '#autoStopButton', function(){
+  if(confirm('Reprendre la main ? Le jeu ne s\'enchaînera plus tout seul : vous pilotez le scénario comme d\'habitude.')) buzzSocket.emit('auto-stop');
+});
+
 function handleBuzzState(state){
   lastBuzzState = state;
   // L'annulation ne doit valoir que pour la question sur laquelle elle vient
@@ -1513,6 +1565,8 @@ function handleBuzzState(state){
   renderSidebarEpreuves(state);
   renderVoteControl(state);
   renderDisplayVote(state);
+  renderDisplayAuto(state);
+  renderAutoControl(state);
   renderPreflightChecklist(state);
   renderBuzzResults(state);
   renderDisplayBanner(state);
@@ -1550,7 +1604,7 @@ function handleBuzzState(state){
 
 // Rafraichit l'affichage chaque seconde pour faire defiler les decomptes textuels.
 setInterval(function(){ if(lastBuzzState){ renderBuzzResults(lastBuzzState); renderQuestionBuzzStatus(lastBuzzState); renderBuzzLockStatus(lastBuzzState); } }, 1000);
-setInterval(function(){ if(lastBuzzState){ renderDisplayBanner(lastBuzzState); renderDisplayMessageCountdown(lastBuzzState); renderControlTimer(lastBuzzState); renderModeCountdown(lastBuzzState); renderVoteCountdown(lastBuzzState); renderDisplayVote(lastBuzzState); } }, 250);
+setInterval(function(){ if(lastBuzzState){ renderDisplayBanner(lastBuzzState); renderDisplayMessageCountdown(lastBuzzState); renderControlTimer(lastBuzzState); renderModeCountdown(lastBuzzState); renderVoteCountdown(lastBuzzState); renderDisplayVote(lastBuzzState); renderDisplayAuto(lastBuzzState); renderAutoControl(lastBuzzState); } }, 250);
 
 function prefillBuzzSettingsUI(){
   $('#buzzLinkInput').val(BUZZ_SERVER_URL);
@@ -3433,6 +3487,16 @@ function fillScenarioVoteForm(settings){
   $('#scenarioVoteDurationInput').val(typeof settings.duration === 'number' ? settings.duration : 30);
   $('#scenarioVoteLiveInput').prop('checked', !!settings.live);
   $('#scenarioVoteAutoLaunchInput').prop('checked', !!settings.autoLaunch);
+  var ap = settings.autopilot || {};
+  $('#scenarioAutoInput').prop('checked', !!ap.enabled);
+  $('#scenarioAutoReadyInput').val(typeof ap.readySeconds === 'number' ? ap.readySeconds : 60);
+  $('#scenarioAutoQuestionInput').val(ap.questionSeconds || 20);
+  $('#scenarioAutoRevealInput').val(ap.revealSeconds || 6);
+  $('#scenarioAutoRecapInput').val(ap.recapSeconds || 12);
+}
+function readScenarioAutoForm(){
+  var n = function(sel, d){ var v = parseInt($(sel).val(), 10); return isNaN(v) ? d : v; };
+  return { enabled: $('#scenarioAutoInput').is(':checked'), readySeconds: n('#scenarioAutoReadyInput', 60), questionSeconds: n('#scenarioAutoQuestionInput', 20), revealSeconds: n('#scenarioAutoRevealInput', 6), recapSeconds: n('#scenarioAutoRecapInput', 12) };
 }
 function readScenarioVoteForm(){
   return {
@@ -3440,7 +3504,8 @@ function readScenarioVoteForm(){
     count: parseInt($('#scenarioVoteCountInput').val(), 10) || 0,
     duration: Math.max(0, parseInt($('#scenarioVoteDurationInput').val(), 10) || 0),
     live: $('#scenarioVoteLiveInput').is(':checked'),
-    autoLaunch: $('#scenarioVoteAutoLaunchInput').is(':checked')
+    autoLaunch: $('#scenarioVoteAutoLaunchInput').is(':checked'),
+    autopilot: readScenarioAutoForm()
   };
 }
 
@@ -3640,7 +3705,7 @@ function scenariosUsing(epreuveId){
   return currentScenarios.filter(function(sc){ return (sc.epreuves || []).some(function(se){ return se.epreuve_id === epreuveId; }); });
 }
 // Controle « avant la soiree » d'une liste d'etapes : bilan + points a corriger (avec action de correction).
-function scenarioReadiness(steps0, fx){
+function scenarioReadiness(steps0, fx, auto){
   var steps = steps0.map(function(s){ return { step: s, e: epreuveById(s.epreuve_id) }; }).filter(function(x){ return x.e; });
   var r = { steps: steps, issues: [], oks: [] };
   r.minutes = steps.reduce(function(sum, x){ return sum + estimateMinutes(x.e, x.step); }, 0);
@@ -3662,6 +3727,18 @@ function scenarioReadiness(steps0, fx){
   if(empty.length) bad('Épreuve sans question : ' + empty.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: empty[0].e.id });
   else if(short.length) bad('Moins de 3 questions : ' + short.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: short[0].e.id });
   else r.oks.push('Chaque épreuve a au moins 3 questions');
+  if(auto && auto.enabled){
+    r.minutes = steps.reduce(function(sum, x){
+      var n = stepQuestionCount(x.e, x.step), t = x.e.timer_enabled && x.e.timer_seconds > 0 ? x.e.timer_seconds : auto.questionSeconds;
+      return sum + (n * (t + auto.revealSeconds) + auto.recapSeconds + 20) / 60;
+    }, 0);
+    var nonQcm = steps.filter(function(x){ return (x.step.response_type_override || x.e.response_type) !== 'qcm'; });
+    if(nonQcm.length) bad('Mode autonome : épreuves non QCM (ignorées, un animateur serait nécessaire) : ' + nonQcm.map(function(x){ return x.e.name; }).join(', '));
+    else r.oks.push('Mode autonome : toutes les épreuves sont des QCM');
+    var noDesc = steps.filter(function(x){ return !(x.e.description || '').trim(); });
+    if(noDesc.length) bad('Mode autonome : pas de descriptif (explications affichées aux joueurs) : ' + noDesc.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: noDesc[0].e.id });
+    else r.oks.push('Mode autonome : chaque épreuve a ses explications');
+  }
   if(fx && fx.enabled && !(fx.rules || []).length) bad('Effets d\'écran activés mais aucune règle définie', { type: 'fx' });
   else if(fx && fx.enabled) r.oks.push('Effets d\'écran configurés');
   return r;
@@ -3669,7 +3746,7 @@ function scenarioReadiness(steps0, fx){
 var TL_COLORS = ['#FF934F', '#4B967D', '#E0701F', '#c9a96e', '#7fb5a0'];
 function renderScenarioSummary(){
   var fx = readScenarioFxForm();
-  var r = scenarioReadiness(chosenEpreuvesForScenario, fx);
+  var r = scenarioReadiness(chosenEpreuvesForScenario, fx, readScenarioAutoForm());
   $('#atSumDur').text(Math.round(r.minutes));
   $('#atSumQ').text(r.questions);
   $('#atSumPts').text(r.points);
@@ -3707,7 +3784,7 @@ function renderScenarioCards(){
   var list = currentScenarios.filter(function(sc){ return !q || (sc.name + ' ' + (sc.description || '')).toLowerCase().indexOf(q) !== -1; });
   $('#atScCards').html(list.length ? list.map(function(sc){
     var live = sc.id === currentScenarioId;
-    var r = scenarioReadiness(live ? chosenEpreuvesForScenario : (sc.epreuves || []), live ? readScenarioFxForm() : sc.fx_rules);
+    var r = scenarioReadiness(live ? chosenEpreuvesForScenario : (sc.epreuves || []), live ? readScenarioFxForm() : sc.fx_rules, live ? readScenarioAutoForm() : (sc.vote_settings || {}).autopilot);
     var n = r.issues.length;
     return '<li class="atScCard" tabindex="0" data-id="' + sc.id + '"' + (live ? ' aria-current="true"' : '') + '><b>' + escapeHtml(sc.name) + '</b>' +
       (sc.description ? '<div class="atDesc">' + escapeHtml(sc.description) + '</div>' : '') +
@@ -3999,7 +4076,7 @@ function modeRules(s){
   if(!s) return '';
   var out = [];
   out.push({
-    classic: 'Points saisis à la main par l\'animateur.',
+    classic: s.forceAuto ? 'Chaque bonne réponse rapporte les points de l\'épreuve, attribués automatiquement.' : 'Points saisis à la main par l\'animateur.',
     allfriends: 'Chaque équipe qui répond juste gagne les points de la question.',
     timecounts: 'Plus on répond vite, plus on gagne (jusqu\'à ' + s.timeFloorPct + ' % du maximum au bout du temps).',
     bestwins: 'Seule la première bonne réponse marque ; chaque erreur coûte ' + s.penalty + ' pts.',

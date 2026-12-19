@@ -129,6 +129,7 @@ Chaque épreuve a un champ `description` (1-2 phrases, ≤ 500 car.) qui aide l'
 - `difficulty` (1 🟢 / 2 🟡 / 3 🔴) par question : renseigne-le dès que l'utilisateur parle de répartition de difficulté ; il sert de filtre dans l'Atelier.
 - `tags` (étiquettes libres) par épreuve : reprends le vocabulaire de l'utilisateur (« soirée 80 », « famille »).
 - `duration_override` (minutes) et `pick_count` (pioche de N questions au hasard) **par étape de scénario** : propose la pioche quand une épreuve a une grosse banque de questions et que l'utilisateur veut du renouvellement d'une soirée à l'autre ; fixe la durée quand il annonce un créneau précis.
+- `vote_settings.autopilot` (**scénario autonome, sans animateur**) : propose-le quand l'utilisateur veut un jeu qui tourne seul (apéro, salle d'attente, jeu à distance). Contraintes : épreuves **QCM uniquement** (pas de buzzer ni de réponse libre : personne pour juger), `qcm_correct_index` partout, `description` renseignée sur chaque épreuve (c'est l'explication lue par les joueurs avant de dire « Prêts ! »). Le serveur gère « Prêts ? », le chrono, les points, les bilans et le classement final.
 Voir `references/format.md`.
 
 ## Modifier ou compléter un quiz existant (archive fournie)

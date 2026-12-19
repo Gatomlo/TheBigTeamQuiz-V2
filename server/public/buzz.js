@@ -47,6 +47,12 @@ const directQuestionText = document.getElementById('directQuestionText');
 const directAnswerInput = document.getElementById('directAnswerInput');
 const submitDirectAnswerButton = document.getElementById('submitDirectAnswerButton');
 const directStatus = document.getElementById('directStatus');
+const autoBlock = document.getElementById('autoBlock');
+const autoTitle = document.getElementById('autoTitle');
+const autoText = document.getElementById('autoText');
+const autoTimer = document.getElementById('autoTimer');
+const autoReadyButton = document.getElementById('autoReadyButton');
+const autoStatus = document.getElementById('autoStatus');
 const voteBlock = document.getElementById('voteBlock');
 const voteLead = document.getElementById('voteLead');
 const voteTimer = document.getElementById('voteTimer');
@@ -385,6 +391,13 @@ function render() {
     : ((teamScores && teamScores[myTeam]) || 0) + ' points · voir le classement';
   if (!scoreboardOverlay.hidden) renderScoreboard();
 
+  if (renderAutoBlock()) {
+    // Scenario autonome : attente « Pret ? » (avant le scenario puis avant chaque epreuve).
+    buzzerAnswerBlock.hidden = true;
+    qcmAnswerBlock.hidden = true;
+    directAnswerBlock.hidden = true;
+    return;
+  }
   if (renderVoteBlock()) {
     buzzerAnswerBlock.hidden = true;
     qcmAnswerBlock.hidden = true;
@@ -468,6 +481,37 @@ function render() {
 // Vote facultatif de l'epreuve suivante (state.vote). Un vote par equipe, modifiable
 // tant que le vote est ouvert. Les boutons ne sont reconstruits que quand le vote
 // change (render() tourne chaque seconde : ne pas perdre un appui en cours).
+// Scenario autonome : invite « Pret ? ». Renvoie true tant qu'elle occupe l'ecran.
+function renderAutoBlock() {
+  const game = latestState.game;
+  const auto = game && game.auto;
+  if (!auto || !['lobby', 'intro'].includes(auto.phase)) { autoBlock.hidden = true; return false; }
+  const cur = game.current;
+  const total = (latestState.teams || []).length;
+  const iAmReady = auto.ready.includes(myTeam);
+  autoBlock.hidden = false;
+  if (auto.phase === 'lobby') {
+    autoTitle.textContent = '🎉 ' + (game.scenarioName || 'La partie') + ' va commencer !';
+    autoText.textContent = 'Le jeu se déroule tout seul, sans animateur. Quand toutes les équipes sont prêtes, c\'est parti !';
+  } else {
+    autoTitle.textContent = (cur ? cur.epreuveName : 'Prochaine épreuve');
+    autoText.textContent = (cur && cur.epreuveDescription) || 'Lisez bien les explications sur le grand écran, puis dites que vous êtes prêts.';
+  }
+  autoReadyButton.hidden = false;
+  autoReadyButton.disabled = iAmReady;
+  autoReadyButton.textContent = iAmReady ? '✔ Prêts ! On attend les autres…' : '✋ Nous sommes prêts !';
+  if (auto.paused) autoTimer.textContent = '⏸ En pause';
+  else if (auto.readyAll) autoTimer.textContent = 'Tout le monde est prêt !';
+  else if (auto.endsAt) autoTimer.textContent = 'Départ dans ' + Math.max(0, Math.ceil((auto.endsAt - Date.now()) / 1000)) + ' s';
+  else autoTimer.textContent = '';
+  autoStatus.textContent = auto.ready.length + ' / ' + total + ' équipe' + (total > 1 ? 's' : '') + ' prête' + (auto.ready.length > 1 ? 's' : '');
+  return true;
+}
+autoReadyButton.addEventListener('click', () => {
+  socket.emit('set-ready', { team: myTeam }, (res) => { if (res && res.ok) { autoReadyButton.disabled = true; } });
+  if (navigator.vibrate) navigator.vibrate(60);
+});
+
 function renderVoteBlock() {
   const vote = latestState.vote;
   if (!vote) {

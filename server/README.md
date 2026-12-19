@@ -170,6 +170,10 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
 - **Suppression** : `DELETE /api/scenarios/:id?withEpreuves=1` supprime aussi les épreuves qui ne servent que dans ce scénario, leurs
   questions et leurs médias devenus orphelins (les épreuves utilisées ailleurs sont conservées).
 
+## Scénario autonome (sans animateur)
+
+Réglage `vote_settings.autopilot` d'un scénario (Atelier › Scénarios › « Mode autonome ») : `enabled`, `readySeconds` (attente max. des équipes, 0 = illimitée), `questionSeconds` (temps par question si l'épreuve n'a pas de minuteur), `revealSeconds` (pause après la bonne réponse), `recapSeconds` (bilan entre deux épreuves), `decisionSeconds` (annonce joker/pari si non réglée). Épreuves **QCM uniquement** (les autres sont ignorées ; le contrôle avant soirée les signale). Déroulé : « Prêts ? » (téléphones + display) → présentation de l'épreuve (descriptif) → « Prêts ? » → questions → bonne réponse → question suivante → bilan → épreuve suivante → classement final. Évènements : `set-ready {team}` (public) ; animateur : `auto-pause`, `auto-resume`, `auto-skip` (passer l'étape), `auto-stop` (reprendre la main). État : `game.auto {phase: lobby|intro|play|recap, ready, endsAt, nextAt, paused, readyAll, settings}`.
+
 ## Connexion centralisée (node-gateway) et sécurité de l'écran gestionnaire
 
 **Pont.** Monté derrière node-gateway, `GET /api/auth/gateway` répond `200` si la passerelle fournit `req.gateway` avec le droit `admin` sur cet outil (`204` sinon, et toujours `204` hors passerelle). `index.html` l'appelle au chargement de l'écran gestionnaire : un animateur connecté à la passerelle passe la porte sans mot de passe (sauf après une déconnexion volontaire de l'onglet). Fichier `server/gateway-bridge.js` = copie de `node-gateway/docs/gateway-bridge.js`. Test : `server/test/gateway-bridge.test.js` (`npm test` dans `server/`). `QUIZ_DATA_DIR` (facultatif) déplace `data/` pour les essais.

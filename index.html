@@ -92,6 +92,14 @@
       <p id="displayMessageText"></p>
     </div>
     <div id="displayResultBanner" class="displayResultBanner"></div>
+    <div id="displayAutoOverlay" class="displayAutoOverlay" hidden>
+      <h2 id="displayAutoTitle" class="displayVoteTitle"></h2>
+      <p id="displayAutoText" class="displayAutoText"></p>
+      <div id="displayAutoQr" class="buzzQrCode" hidden></div>
+      <div id="displayAutoTeams" class="displayAutoTeams"></div>
+      <div id="displayAutoCountdown" class="displayVoteCountdown"></div>
+      <p id="displayAutoFooter" class="displayVoteFooter"></p>
+    </div>
     <div id="displayVoteOverlay" class="displayVoteOverlay" hidden>
       <h2 id="displayVoteTitle" class="displayVoteTitle">Votez pour la prochaine épreuve !</h2>
       <div id="displayVoteCountdown" class="displayVoteCountdown"></div>
@@ -190,6 +198,18 @@
               <div id="controlMenuHint" class="empty" hidden>
                 <p>Choisissez une épreuve dans la barre latérale pour commencer.</p>
                 <button id="openVoteSetupHintButton" type="button" class="btn btn-outline-secondary btn-sm"><svg class="i"><use href="#i-vote"/></svg> Ou faire voter les équipes</button>
+              </div>
+              <div id="autoPanel" class="autoPanel" hidden>
+                <div class="ph">
+                  <h5 class="columnTitle">🤖 Scénario autonome</h5>
+                  <span id="autoCountdown" class="voteCountdown"></span>
+                </div>
+                <div id="autoPanelStatus" class="voteProgress"></div>
+                <div class="voteActions">
+                  <button id="autoPauseButton" type="button" class="btn btn-outline-secondary btn-sm">⏸ Suspendre</button>
+                  <button id="autoSkipButton" type="button" class="btn btn-outline-secondary btn-sm">⏭ Passer l'étape</button>
+                  <button id="autoStopButton" type="button" class="btn btn-outline-danger btn-sm">✋ Reprendre la main</button>
+                </div>
               </div>
               <div id="votePanel" class="votePanel" hidden>
                 <div class="ph">
@@ -719,7 +739,7 @@
                   <div class="atGrow">
                     <h2 id="atEpTitle"></h2>
                     <div id="atEpTags" class="atChips"></div>
-                    <textarea id="atEpDescEdit" class="atDescEdit" rows="1" maxlength="500" placeholder="＋ Ajouter un descriptif (visible de l'animateur seulement)" aria-label="Descriptif de l'épreuve"></textarea>
+                    <textarea id="atEpDescEdit" class="atDescEdit" rows="1" maxlength="500" placeholder="＋ Ajouter un descriptif (animateur seulement ; affiché aux joueurs comme explications en scénario autonome)" aria-label="Descriptif de l'épreuve"></textarea>
                   </div>
                   <div class="atRow">
                     <button id="atToggleSettings" type="button" class="atBtn atSm" aria-expanded="false">⚙ Réglages</button>
@@ -941,6 +961,23 @@
                       <div style="align-self:end"><button id="atScSimRun" type="button" class="atBtn atPri atSm">Simuler</button></div>
                     </div>
                     <div id="atScSimResult" class="atSimRes" aria-live="polite"></div>
+                  </div>
+                </details>
+
+                <details class="atDetails" id="atScAutoBox">
+                  <summary>🤖 Mode autonome (sans animateur)</summary>
+                  <div class="atDBody">
+                    <label class="atSwitch"><input class="form-check-input" type="checkbox" id="scenarioAutoInput"> <span>Scénario 100 % autonome <small>(le serveur enchaîne tout seul : « Prêts ? » des équipes, explications, questions, bonne réponse, bilan, épreuve suivante, classement final. Épreuves QCM uniquement ; le descriptif de chaque épreuve est affiché aux joueurs)</small></span></label>
+                    <div class="atTwo">
+                      <div><label class="atLbl" for="scenarioAutoReadyInput">Attente max. des équipes <small>(s, 0 = illimitée)</small></label>
+                        <input type="number" min="0" max="600" class="form-control form-control-sm" id="scenarioAutoReadyInput" value="60"></div>
+                      <div><label class="atLbl" for="scenarioAutoQuestionInput">Temps par question <small>(s, si l'épreuve n'a pas de minuteur)</small></label>
+                        <input type="number" min="3" max="300" class="form-control form-control-sm" id="scenarioAutoQuestionInput" value="20"></div>
+                      <div><label class="atLbl" for="scenarioAutoRevealInput">Pause après la bonne réponse <small>(s)</small></label>
+                        <input type="number" min="1" max="60" class="form-control form-control-sm" id="scenarioAutoRevealInput" value="6"></div>
+                      <div><label class="atLbl" for="scenarioAutoRecapInput">Bilan entre deux épreuves <small>(s)</small></label>
+                        <input type="number" min="1" max="120" class="form-control form-control-sm" id="scenarioAutoRecapInput" value="12"></div>
+                    </div>
                   </div>
                 </details>
 

@@ -454,6 +454,22 @@ const listScenarioEpreuvesStmt = db.prepare(`
 // count = nombre d'epreuves proposees, tirees au hasard (0 = toutes les restantes) ;
 // duration = secondes (0 = jusqu'a la cloture manuelle) ; live = scores visibles
 // pendant le vote ; autoLaunch = lance l'epreuve gagnante apres quelques secondes.
+// Scenario autonome (sans animateur) : reglages stockes dans vote_settings.autopilot.
+// readySeconds = attente maximale des equipes avant de demarrer quand tout le monde n'est pas pret (0 = illimitee) ;
+// questionSeconds = temps de reponse par defaut d'une question QCM sans minuteur ; revealSeconds = pause apres la bonne reponse ;
+// recapSeconds = duree du bilan entre deux epreuves ; decisionSeconds = duree de l'annonce joker/pari.
+function normalizeAutopilot(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const toInt = (v, min, max, fallback) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback; };
+  return {
+    enabled: !!src.enabled,
+    readySeconds: toInt(src.readySeconds, 0, 600, 60),
+    questionSeconds: toInt(src.questionSeconds, 3, 300, 20),
+    revealSeconds: toInt(src.revealSeconds, 1, 60, 6),
+    recapSeconds: toInt(src.recapSeconds, 1, 120, 12),
+    decisionSeconds: toInt(src.decisionSeconds, 5, 120, 20)
+  };
+}
 function normalizeVoteSettings(raw) {
   let src = raw;
   if (typeof src === 'string') { try { src = JSON.parse(src); } catch (e) { src = null; } }
@@ -467,7 +483,8 @@ function normalizeVoteSettings(raw) {
     count: toInt(src.count, 0, 8, 0),
     duration: toInt(src.duration, 0, 600, 30),
     live: !!src.live,
-    autoLaunch: !!src.autoLaunch
+    autoLaunch: !!src.autoLaunch,
+    autopilot: normalizeAutopilot(src.autopilot)
   };
 }
 
@@ -1229,10 +1246,21 @@ let game = {
   mediaSeekToken: 0,       // incremente a chaque demande de positionnement : permet aux clients de detecter une NOUVELLE demande (vs. rejouer la meme au prochain etat recu)
   answers: {},       // { teamName: { value, ts } }
   validations: {},    // { teamName: { status: 'correct' | 'wrong', points } }
+  auto: null,          // scenario autonome : { phase, ready, endsAt, nextAt, paused } (voir autopilot ci-dessous)
   q: null,             // etat de la question courante pour les modes de jeu (voir freshQuestionState)
   mode: freshModeState(), // etat des modes de jeu pour l'epreuve courante (vies, series, main, ...)
   jokersUsedScenario: {}   // { team: nombre de jokers joues depuis le lancement du scenario }
 };
+
+// Demarre l'epreuve choisie (clic « Lancer l'epreuve » ou, en scenario autonome, fin de l'attente des equipes).
+function startEpreuveNow() {
+  if (!game.scenario || game.menuVisible || game.epreuveStarted) return false;
+  game.epreuveStarted = true;
+  game.mode.catchupScores = Object.assign({}, teamScores); // classement de depart (bonus de rattrapage)
+  openCurrentQuestion();
+  fireFx('epreuve-start', {});
+  return true;
+}
 
 // Choisit une epreuve du scenario (question 1 armee, previsualisable cote
 // gestionnaire) sans rien demarrer : voir le gestionnaire 'launch-epreuve' et
@@ -1398,24 +1426,32 @@ function pickQuestions(list, n) {
   for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
   return idx.slice(0, n).sort((a, b) => a - b).map((i) => list[i]);
 }
+// En scenario autonome, le serveur calcule toujours les points (meme en mode classique) et l'annonce joker/pari a une duree.
+function autopilotModeSettings(ms, ap) {
+  if (!ap) return ms;
+  return Object.assign({}, ms, { forceAuto: true, decisionSeconds: ms.decisionSeconds > 0 ? ms.decisionSeconds : ap.decisionSeconds });
+}
 function loadScenarioIntoMemory(scenarioId) {
   const scenario = getScenarioStmt.get(scenarioId);
   if (!scenario) return null;
   const links = listScenarioEpreuvesStmt.all(scenarioId);
+  const voteSettings = normalizeVoteSettings(scenario.vote_settings);
+  const ap = voteSettings.autopilot.enabled ? voteSettings.autopilot : null;
   const epreuves = links.map((link) => ({
     id: link.epreuve_id,
     name: link.epreuve_name,
     response_type: link.response_type_override || link.epreuve_response_type,
     default_points: link.default_points_override || link.epreuve_default_points,
     category: link.epreuve_category,
-    timer_enabled: !!link.epreuve_timer_enabled,
-    timer_seconds: link.epreuve_timer_seconds,
+    timer_enabled: ap ? true : !!link.epreuve_timer_enabled,
+    timer_seconds: ap && !(link.epreuve_timer_enabled && link.epreuve_timer_seconds > 0) ? ap.questionSeconds : link.epreuve_timer_seconds,
     host_note: link.epreuve_host_note,
     description: link.epreuve_description,
-    mode_settings: gm.mergeModeSettings(link.epreuve_mode_settings, link.mode_override, link.response_type_override || link.epreuve_response_type),
+    mode_settings: autopilotModeSettings(gm.mergeModeSettings(link.epreuve_mode_settings, link.mode_override, link.response_type_override || link.epreuve_response_type), ap),
     questions: pickQuestions(listQuestionsForEpreuveStmt.all(link.epreuve_id).map(parseQuestionRow), link.pick_count)
   }));
-  return { id: scenario.id, name: scenario.name, description: scenario.description || null, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: normalizeVoteSettings(scenario.vote_settings), fx: fxMod.normalizeRules(scenario.fx_rules), epreuves };
+  if (ap) voteSettings.auto = false; // pas de vote automatique : le deroule suit l'ordre du scenario
+  return { id: scenario.id, name: scenario.name, description: scenario.description || null, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: voteSettings, autopilot: ap, fx: fxMod.normalizeRules(scenario.fx_rules), epreuves };
 }
 
 function currentQuestionInfo() {
@@ -1724,7 +1760,11 @@ function revealQuestion() {
 // Le serveur n'envoie la bonne reponse aux clients qu'une fois revelee (voir currentForClient).
 let answerRevealTimer = null;
 const ANSWER_REVEAL_DELAY_MS = 1500;
-function clearAnswerRevealTimer() { if (answerRevealTimer) { clearTimeout(answerRevealTimer); answerRevealTimer = null; } }
+let answerTimeoutTimer = null; // fin du temps de la question (distinct de la revelation « tout le monde a repondu »)
+function clearAnswerRevealTimer() {
+  if (answerRevealTimer) { clearTimeout(answerRevealTimer); answerRevealTimer = null; }
+  if (answerTimeoutTimer) { clearTimeout(answerTimeoutTimer); answerTimeoutTimer = null; }
+}
 function canRevealAnswer() {
   const info = currentQuestionInfo(), q = game.q;
   return !!(info && q && info.responseType === 'qcm' && game.epreuveStarted && q.phase === 'play' && !q.answerRevealed
@@ -1734,6 +1774,7 @@ function revealAnswer() {
   if (!canRevealAnswer()) return false;
   clearAnswerRevealTimer();
   game.q.answerRevealed = true;
+  autoAfterReveal();
   return true;
 }
 // Appele a chaque reponse recue : si toutes les equipes en jeu ont repondu, revelation apres un court delai.
@@ -1803,12 +1844,142 @@ function beginQuestionPlay(info) {
     if (info && info.responseType === 'qcm' && info.timerEnabled && info.timerSeconds > 0) {
       const q = game.q;
       clearAnswerRevealTimer();
-      answerRevealTimer = setTimeout(() => { // fin du temps : la bonne reponse est revelee
-        answerRevealTimer = null;
+      answerTimeoutTimer = setTimeout(() => { // fin du temps : la bonne reponse est revelee
+        answerTimeoutTimer = null;
         if (game.q === q && revealAnswer()) broadcastState();
       }, info.timerSeconds * 1000);
     }
+    autoGuardMissingAnswer(info);
   }
+}
+
+// Cloture la partie : archive dans l'historique, vide les equipes et affiche le classement final.
+function closeGameNow() {
+  if (teams.length === 0) return false;
+  const finalRanking = teams
+    .map((t) => ({ team_name: t, score: teamScores[t] || 0 }))
+    .sort((a, b) => b.score - a.score);
+  // Recap enrichi au-dela du simple classement : buzzer le plus rapide de
+  // la partie et equipe qui a le plus souvent eu bon (compteurs accumules
+  // pendant la session, voir sessionStats / resetSessionStats).
+  const statLines = [];
+  if (sessionStats.fastestBuzz) {
+    statLines.push('⚡ Buzzer le plus rapide : ' + sessionStats.fastestBuzz.team + ' (' + (sessionStats.fastestBuzz.ms / 1000).toFixed(2) + 's)');
+  }
+  const topCorrectEntry = Object.entries(sessionStats.correctCounts).sort((a, b) => b[1] - a[1])[0];
+  if (topCorrectEntry) {
+    statLines.push('🎯 Plus de bonnes réponses : ' + topCorrectEntry[0] + ' (' + topCorrectEntry[1] + ')');
+  }
+  persistFinishedSession();
+  clearVote();
+  game.mode = freshModeState();
+  game.jokersUsedScenario = {};
+  lastAutoUndo = null;
+  teams = [];
+  teamScores = {};
+  teamSounds = {};
+  displayMessage = null;
+  scoreboardVisible = { type: 'closing', title: 'Le jeu est terminé', rows: finalRanking, statLines };
+  fireFx('game-end', { team: finalRanking[0] ? finalRanking[0].team_name : '' });
+  lastLeader = null;
+  resetSessionStats();
+  discardSnapshot();
+  return true;
+}
+
+
+// ---- Scenario autonome (sans animateur) ----
+// Le serveur enchaine tout seul : attente « Pret ? » des equipes (au lancement puis avant chaque epreuve), explications,
+// questions QCM (reponses corrigees et points attribues automatiquement), bonne reponse, question suivante, bilan,
+// epreuve suivante dans l'ordre du scenario, puis classement final. L'animateur peut suspendre, passer l'etape ou reprendre la main.
+// game.auto = { phase: 'lobby'|'intro'|'play'|'recap', ready: {team:true}, endsAt, nextAt, paused, label }
+//   lobby = attente des equipes avant la 1re epreuve ; intro = presentation de l'epreuve + attente des equipes ;
+//   play = questions en cours ; recap = bilan de l'epreuve avant la suivante.
+let autoTimer = null;
+let autoPending = null; // { fn, remainingMs } : prochaine etape programmee (reprise apres une pause)
+function clearAutoTimer() { if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; } autoPending = null; }
+function autoOn() { return !!(game.auto && game.scenario && game.scenario.autopilot); }
+function autoSchedule(ms, fn, field) {
+  if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+  const a = game.auto;
+  a.endsAt = null; a.nextAt = null;
+  if (!(ms > 0)) { autoPending = { fn, remainingMs: 0 }; return; }
+  a[field] = Date.now() + ms;
+  autoPending = { fn, remainingMs: ms, field };
+  if (a.paused) return;
+  autoTimer = setTimeout(() => { autoTimer = null; autoPending = null; a[field] = null; fn(); broadcastState(); }, ms);
+}
+function autoAllReady() {
+  return teams.length > 0 && teams.every((t) => game.auto.ready[t]);
+}
+function autoOpenGate(phase) {
+  const a = game.auto;
+  a.phase = phase;
+  a.ready = {};
+  a.readyAll = false;
+  const ms = game.scenario.autopilot.readySeconds * 1000;
+  autoSchedule(ms, () => {
+    if (teams.length === 0) { autoOpenGate(phase); return; } // personne : on continue d'attendre (pas de partie sans equipe)
+    autoGateDone();
+  }, 'endsAt');
+}
+function autoGateDone() {
+  const a = game.auto;
+  if (a.phase === 'lobby') { autoNextEpreuve(); return; }
+  if (a.phase === 'intro') {
+    a.phase = 'play'; a.endsAt = null; a.nextAt = null;
+    startEpreuveNow();
+  }
+}
+// Prochaine epreuve non jouee, dans l'ordre du scenario ; seules les epreuves QCM sont jouables sans animateur.
+function autoNextEpreuve() {
+  const eps = game.scenario.epreuves;
+  const next = eps.find((e) => !game.playedEpreuveIds.includes(e.id) && e.response_type === 'qcm' && e.questions.length > 0);
+  if (!next) { autoFinish(); return; }
+  launchEpreuve(next.id);
+  autoOpenGate('intro');
+}
+function autoFinish() {
+  clearAutoTimer();
+  game.auto = null;
+  showEpreuveMenu();
+  if (!closeGameNow()) scoreboardVisible = { type: 'closing', title: 'Le jeu est terminé', rows: [], statLines: [] };
+}
+// Les equipes en jeu ont toutes dit « pret » : petit delai (le temps de voir « Tout le monde est pret ! »).
+function autoCheckReady() {
+  if (!autoOn() || game.auto.paused || !['lobby', 'intro'].includes(game.auto.phase) || !autoAllReady()) return;
+  if (game.auto.readyAll) return;
+  game.auto.readyAll = true;
+  autoSchedule(1500, autoGateDone, 'endsAt');
+}
+// Appelee quand la bonne reponse vient d'etre revelee : on enchaine apres une pause de lecture.
+function autoAfterReveal() {
+  if (!autoOn() || game.auto.phase !== 'play') return;
+  autoSchedule(game.scenario.autopilot.revealSeconds * 1000, autoAdvance, 'nextAt');
+}
+function autoAdvance() {
+  if (!autoOn()) return;
+  advanceQuestion(1);
+  if (game.menuVisible) {
+    game.auto.phase = 'recap';
+    autoSchedule(game.scenario.autopilot.recapSeconds * 1000, autoNextEpreuve, 'nextAt');
+  }
+}
+// Question sans bonne reponse enregistree : impossible a reveler, on passe a la suivante a la fin du temps.
+function autoGuardMissingAnswer(info) {
+  if (!autoOn() || game.auto.phase !== 'play') return;
+  if (info.question && typeof info.question.qcm_correct_index === 'number') return;
+  autoSchedule((info.timerSeconds || game.scenario.autopilot.questionSeconds) * 1000, autoAdvance, 'nextAt');
+}
+function autoStart() {
+  game.auto = { phase: 'lobby', ready: {}, endsAt: null, nextAt: null, paused: false, readyAll: false };
+  qrVisible = false; // le display affiche son propre QR code dans l'ecran d'attente
+  autoOpenGate('lobby');
+}
+function autoPublic() {
+  const a = game.auto;
+  if (!a) return null;
+  return { phase: a.phase, ready: Object.keys(a.ready).filter((t) => teams.includes(t) && a.ready[t]), endsAt: a.endsAt, nextAt: a.nextAt, paused: !!a.paused, readyAll: !!a.readyAll, settings: game.scenario && game.scenario.autopilot };
 }
 
 // Remet le jeu en mode "menu" : plus aucune question active, l'animateur
@@ -1865,7 +2036,7 @@ function currentForClient(includeSecret, forDisplay) {
     // Epreuve choisie mais pas encore lancee par l'animateur : ni les telephones ni le display ne recoivent la question.
     if (!game.epreuveStarted) question = { id: pub.id, order_index: pub.order_index, teaser: null, text: null, images: [], audio_path: null, video_path: null, qcm_options: null, media_url: null, media_start: null };
     rest.hostNote = null;
-    rest.epreuveDescription = null; // descriptif de l'epreuve : animateur seulement
+    if (!autoOn()) rest.epreuveDescription = null; // descriptif de l'epreuve : animateur seulement (affiche aux joueurs en scenario autonome)
   }
   // Bonne reponse (QCM) : seulement une fois revelee ; la note de l'animateur (anecdote) ne va qu'au display.
   const rq = game.q;
@@ -2058,6 +2229,7 @@ function currentState(includeSecret, forDisplay) {
       voteSettings: game.scenario ? game.scenario.vote_settings : null,
       showMenuOnDisplay: !!game.showMenuOnDisplay,
       fxEnabled: !!(game.scenario && game.scenario.fx && game.scenario.fx.enabled),
+      auto: autoPublic(),
       menuVisible: game.menuVisible,
       epreuveStarted: game.epreuveStarted,
       epreuves: game.scenario ? game.scenario.epreuves.map((e) => ({
@@ -2098,7 +2270,7 @@ function broadcastState() {
 // Evenements Socket.IO que les joueurs (telephones) et le projecteur ont le droit d'emettre : tout le reste est du
 // pilotage de la partie, reserve a l'animateur. Derriere la passerelle, la poignee de main porte le cookie de session
 // de la passerelle, que identify(req) (fourni par attachToServer) transforme en { user, role }.
-const SOCKET_PUBLIC_EVENTS = new Set(['embed-error', 'register-role', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'disconnect']);
+const SOCKET_PUBLIC_EVENTS = new Set(['embed-error', 'register-role', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'set-ready', 'disconnect']);
 let gatewayIdentify = null;
 
 function registerSocketHandlers() {
@@ -2487,6 +2659,9 @@ io.on('connection', (socket) => {
     displayMessage = null; // le contenu du jeu prend le relais de l'ecran d'attente
     scoreboardVisible = null; // masque un eventuel classement de fin de partie encore affiche
     showEpreuveMenu();
+    clearAutoTimer();
+    game.auto = null;
+    if (loaded.autopilot) { game.showMenuOnDisplay = false; autoStart(); } // pas de menu a l'ecran : le serveur choisit les epreuves
     broadcastState();
   });
 
@@ -2512,36 +2687,7 @@ io.on('connection', (socket) => {
   // dans l'historique, vide les equipes (nouvelle partie a venir) et affiche le
   // classement final sur le display avec le message de fin.
   socket.on('close-game', () => {
-    if (teams.length === 0) return;
-    const finalRanking = teams
-      .map((t) => ({ team_name: t, score: teamScores[t] || 0 }))
-      .sort((a, b) => b.score - a.score);
-    // Recap enrichi au-dela du simple classement : buzzer le plus rapide de
-    // la partie et equipe qui a le plus souvent eu bon (compteurs accumules
-    // pendant la session, voir sessionStats / resetSessionStats).
-    const statLines = [];
-    if (sessionStats.fastestBuzz) {
-      statLines.push('⚡ Buzzer le plus rapide : ' + sessionStats.fastestBuzz.team + ' (' + (sessionStats.fastestBuzz.ms / 1000).toFixed(2) + 's)');
-    }
-    const topCorrectEntry = Object.entries(sessionStats.correctCounts).sort((a, b) => b[1] - a[1])[0];
-    if (topCorrectEntry) {
-      statLines.push('🎯 Plus de bonnes réponses : ' + topCorrectEntry[0] + ' (' + topCorrectEntry[1] + ')');
-    }
-    persistFinishedSession();
-    clearVote();
-    game.mode = freshModeState();
-    game.jokersUsedScenario = {};
-    lastAutoUndo = null;
-    teams = [];
-    teamScores = {};
-    teamSounds = {};
-    displayMessage = null;
-    scoreboardVisible = { type: 'closing', title: 'Le jeu est terminé', rows: finalRanking, statLines };
-    fireFx('game-end', { team: finalRanking[0] ? finalRanking[0].team_name : '' });
-    lastLeader = null;
-    resetSessionStats();
-    discardSnapshot();
-    broadcastState();
+    if (closeGameNow()) { game.auto = null; clearAutoTimer(); broadcastState(); }
   });
 
   // Envoye par l'ecran gestionnaire pour revenir au menu de choix des epreuves
@@ -2597,11 +2743,57 @@ io.on('connection', (socket) => {
   // Envoye par le bouton "Lancer l'epreuve" du gestionnaire : ouvre reellement la
   // premiere question (round de buzz, minuteur, lecture audio/video demarree).
   socket.on('start-epreuve', () => {
-    if (!game.scenario || game.menuVisible || game.epreuveStarted) return;
-    game.epreuveStarted = true;
-    game.mode.catchupScores = Object.assign({}, teamScores); // classement de depart (bonus de rattrapage)
-    openCurrentQuestion();
-    fireFx('epreuve-start', {});
+    if (startEpreuveNow()) broadcastState();
+  });
+
+  // ---- Scenario autonome : « Pret ! » des equipes et reprise en main par l'animateur ----
+  socket.on('set-ready', ({ team } = {}, ack) => {
+    if (!autoOn() || !['lobby', 'intro'].includes(game.auto.phase)) { if (typeof ack === 'function') ack({ ok: false }); return; }
+    if (typeof team !== 'string' || !teams.includes(team)) { if (typeof ack === 'function') ack({ ok: false }); return; }
+    game.auto.ready[team] = true;
+    autoCheckReady();
+    broadcastState();
+    if (typeof ack === 'function') ack({ ok: true });
+  });
+  socket.on('auto-pause', () => {
+    if (!autoOn() || game.auto.paused) return;
+    const a = game.auto;
+    a.paused = true;
+    if (autoPending && autoPending.field) {
+      autoPending.remainingMs = Math.max(0, (a[autoPending.field] || Date.now()) - Date.now());
+      a[autoPending.field] = null;
+    }
+    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    broadcastState();
+  });
+  socket.on('auto-resume', () => {
+    if (!autoOn() || !game.auto.paused) return;
+    const a = game.auto;
+    a.paused = false;
+    if (autoPending) autoSchedule(autoPending.remainingMs, autoPending.fn, autoPending.field || 'endsAt');
+    broadcastState();
+  });
+  socket.on('auto-skip', () => { // passe l'etape en cours (fin de l'attente, question suivante, epreuve suivante)
+    if (!autoOn()) return;
+    const a = game.auto;
+    if (autoPending) {
+      const { fn, field } = autoPending;
+      if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+      autoPending = null;
+      if (field) a[field] = null;
+      a.paused = false;
+      fn();
+    } else if (a.phase === 'play' && game.q && game.q.phase === 'announce') {
+      revealQuestion();
+    } else if (a.phase === 'play' && !game.q.answerRevealed) {
+      revealAnswer();
+    }
+    broadcastState();
+  });
+  socket.on('auto-stop', () => { // l'animateur reprend la main : le scenario continue en mode manuel
+    if (!game.auto) return;
+    clearAutoTimer();
+    game.auto = null;
     broadcastState();
   });
 

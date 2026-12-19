@@ -2099,3 +2099,22 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 #atelierModal .atTrashList li{ display:flex; gap:8px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
 #atelierModal .atLabel{ color:var(--sand,#FF934F); }
 #atelierModal .atTagFilter{ display:flex; gap:6px; flex-wrap:wrap; padding-bottom:6px; }
+
+
+/* Scenario autonome */
+.displayAutoOverlay{
+  position: fixed; inset: 0; z-index: 2650;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+  padding: 4vh 6vw; text-align: center; color: #F1E4C8;
+  background: radial-gradient(90% 60% at 20% 0%, rgba(75,150,125,.28), transparent 60%), radial-gradient(70% 50% at 100% 0%, rgba(255,147,79,.2), transparent 60%), #17100B;
+}
+.displayAutoOverlay[hidden]{ display: none; }
+.displayAutoOverlay{ gap: 2vh; padding: 3vh 6vw; overflow: auto; }
+.displayAutoOverlay .displayVoteTitle{ font-size: clamp(2rem, 5vw, 4rem); }
+.displayAutoOverlay .displayVoteCountdown{ font-size: clamp(2rem, 5vw, 4rem); }
+.displayAutoText{ font-size: clamp(1.2rem, 2.4vw, 2.2rem); line-height: 1.35; max-width: 1200px; margin: 0; white-space: pre-line; }
+.displayAutoTeams{ display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; max-width: 1400px; }
+.displayAutoTeam{ padding: 10px 22px; border-radius: 99px; font-size: clamp(1.1rem, 2.2vw, 2rem); font-weight: 700; background: rgba(241,228,200,.08); border: 2px solid rgba(241,228,200,.2); }
+.displayAutoTeam.isReady{ background: rgba(75,150,125,.35); border-color: #4B967D; }
+body.mode-control #displayAutoOverlay{ display: none !important; }
+.autoPanel{ margin: 10px 0; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,147,79,.5); background: rgba(255,147,79,.08); }

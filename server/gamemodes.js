@@ -109,7 +109,7 @@ function sanitizeOverride(raw) {
 
 // true des qu'un calcul automatique des points s'applique (sinon : validation manuelle classique).
 function usesAuto(s) {
-  return s.mode !== 'classic' || s.joker.enabled || s.bet.enabled || s.elimination.enabled || s.chain.enabled || s.catchup.enabled;
+  return !!s.forceAuto || s.mode !== 'classic' || s.joker.enabled || s.bet.enabled || s.elimination.enabled || s.chain.enabled || s.catchup.enabled;
 }
 // Joker / pari : une phase d'annonce (theme de la question) precede la question.
 function needsAnnounce(s) { return s.joker.enabled || s.bet.enabled; }
