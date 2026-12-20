@@ -26,5 +26,5 @@ Uniquement libres de droits (Freesound CC0, Wikimedia Commons audio/vidéo) ou f
 ## Traçabilité
 Tout média téléchargé est listé dans `credits.md` avec source, auteur, licence. `preview.py` reprend cette liste. Si une licence exige une attribution, signale-la à l'utilisateur dans la livraison.
 
-## Limite importante : YouTube/Spotify = audio seulement
-Le lecteur intégré de la plateforme est caché hors écran : un `media_url` YouTube ou Spotify ne produit **que du son**, jamais d'image. Pour un blind test, c'est parfait. Pour des bandes-annonces ou clips, ce n'est pas utilisable : propose plutôt des extraits audio (BO de film, morceaux) ou un fichier vidéo `video` déposé dans `medias/`. Annonce cette limite au commanditaire dès l'interview « Médias ».
+## YouTube/Spotify : son seul par défaut, vidéo avec `media_show`
+Par défaut le lecteur intégré est caché : un `media_url` ne produit que du **son** (idéal pour un blind test). Avec `"media_show": true` (YouTube uniquement), la vidéo s'affiche sur l'écran : pour un extrait de film ou un clip à regarder. Les chaînes qui interdisent l'intégration (souvent Disney, erreur 403 au `check-link`) ne fonctionnent pas. En scénario autonome, une vidéo/un son qui ne démarre pas fait zapper la question (repli automatique) : prévois assez de questions et vise environ 30 % de questions à média si on te le demande.

@@ -131,3 +131,28 @@ test('scenario autonome : delai maximum, pause, passer l\'etape, reprise en main
   await sleep(1500);
   assert.equal(ctl.latest.game.current.question.text, 'Q1', 'plus d\'enchainement automatique apres la reprise en main');
 });
+
+test('scenario autonome : media en erreur sur le display -> question zappee', async () => {
+  const disp = await client('display');
+  const e = await mkEpreuve('Clips', 'qcm', [
+    { ...qcm('Musique KO', 1), media_url: 'https://www.youtube.com/watch?v=fJ9rUzIMcZQ' }, qcm('Suivante', 0)
+  ]);
+  const { id } = await api('POST', '/api/scenarios', { name: 'AutoMedia', epreuves: [{ epreuve_id: e }],
+    vote_settings: { auto: false, autopilot: { enabled: true, readySeconds: 0, questionSeconds: 60, revealSeconds: 1, recapSeconds: 1 } } });
+  ctl.emit('launch-scenario', id);
+  await until(ctl, (st) => st.game.auto && st.game.auto.phase === 'lobby', 'attente');
+  ctl.emit('sync-teams', [{ name: 'A', value: 0 }]);
+  await until(ctl, (st) => st.teams.length === 1, 'equipe');
+  phone.emit('set-ready', { team: 'A' });
+  await until(ctl, (st) => st.game.auto.phase === 'intro', 'intro');
+  phone.emit('set-ready', { team: 'A' });
+  await until(ctl, (st) => st.game.epreuveStarted && st.game.current.question.text === 'Musique KO', 'question musicale');
+  phone.emit('embed-error', 101); // un telephone ne peut pas declencher le repli
+  await sleep(200);
+  assert.equal(ctl.latest.game.current.question.text, 'Musique KO');
+  disp.emit('embed-error', 101);
+  await until(ctl, (st) => st.game.current && st.game.current.question.text === 'Suivante', 'question zappee');
+  disp.close();
+  ctl.emit('auto-stop');
+  await sleep(100);
+});

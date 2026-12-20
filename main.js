@@ -886,6 +886,8 @@ function setupEmbed(q){
   if(!info) return;
   $('#questionEmbedHost').toggleClass('isVideo', !!q.media_show && info.provider === 'youtube');
   var e = embed = { key: key, provider: info.provider, start: q.media_start || 0, ready: false, player: null, lastCmd: null };
+  // Repli : un lecteur qui ne devient jamais pret (reseau, blocage) est signale comme en erreur apres 12 s.
+  setTimeout(function(){ if(embed === e && !e.ready && buzzSocket && APP_MODE !== 'control') buzzSocket.emit('embed-error', 'timeout'); }, 12000);
   loadEmbedApi(info.provider, function(api){
     if(embed !== e) return;
     if(info.provider === 'youtube'){

@@ -7,7 +7,7 @@
 //  { format: 'thebigteamquiz', version: 1, exported_at,
 //    epreuves: [{ name, response_type, category, default_points, timer_enabled, timer_seconds, host_note, mode_settings,
 //                 questions: [{ text, images: ['medias/a.jpg'], audio, video, qcm_options, qcm_correct_index,
-//                               host_note, hint, teaser, media_url, media_start }] }],
+//                               host_note, hint, teaser, media_url, media_start, media_show }] }],
 //    scenarios: [{ name, show_menu_on_display, vote_settings,
 //                  epreuves: [{ name, response_type_override, default_points_override, mode_override }] }] }
 const fs = require('fs');
@@ -70,7 +70,7 @@ function create(deps) {
         text: q.text, images: (q.images ? JSON.parse(q.images) : []).map(mediaName),
         audio: q.audio_path ? mediaName(q.audio_path) : null, video: q.video_path ? mediaName(q.video_path) : null,
         qcm_options: q.qcm_options ? JSON.parse(q.qcm_options) : null, qcm_correct_index: q.qcm_correct_index,
-        host_note: q.host_note, hint: q.hint, teaser: q.teaser, difficulty: q.difficulty || null, media_url: q.media_url, media_start: q.media_start
+        host_note: q.host_note, hint: q.hint, teaser: q.teaser, difficulty: q.difficulty || null, media_url: q.media_url, media_start: q.media_start, media_show: q.media_show ? true : undefined
       }))
     }));
     // Effets personnalises references par les regles des scenarios exportes (avec leurs medias).
@@ -186,6 +186,7 @@ function create(deps) {
           str(q.host_note), str(q.hint), media.url, media.start, str(q.teaser, 1000)).lastInsertRowid;
         const dif = parseInt(q.difficulty, 10);
         if (dif >= 1 && dif <= 3) db.prepare('UPDATE questions SET difficulty=? WHERE id=?').run(dif, qid);
+        if (q.media_show && media.url) db.prepare('UPDATE questions SET media_show=1 WHERE id=?').run(qid);
       });
     };
 

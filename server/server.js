@@ -2841,6 +2841,17 @@ io.on('connection', (socket) => {
 
   // Le lecteur integre (YouTube/Spotify) de l'ecran qui joue le son a echoue : on previent l'animateur.
   socket.on('embed-error', (code) => {
+    // Scenario autonome : personne pour corriger, la question dont le media ne demarre pas est zappee (repli).
+    if (socketRoles.get(socket.id) === 'display' && autoOn() && game.auto.phase === 'play' && game.q && game.q.phase === 'play' && !game.q.answerRevealed) {
+      const info = currentQuestionInfo();
+      if (info && info.question && info.question.media_url) {
+        if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+        autoPending = null;
+        clearAnswerRevealTimer();
+        autoAdvance();
+        broadcastState();
+      }
+    }
     for (const [id, sk] of io.sockets.sockets) if (socketRoles.get(id) === 'control') sk.emit('embed-error', { code: String(code || '').slice(0, 20) });
   });
   socket.on('set-media-playing', (playing) => {
