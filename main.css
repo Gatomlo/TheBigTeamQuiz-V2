@@ -1683,6 +1683,10 @@ body.mode-control .teamPhoneBtn[hidden],body.mode-control .phoneBtn[hidden]{disp
 
 /* Lecteur YouTube/Spotify integre : joue le son, jamais visible (ni video ni titre). */
 .questionEmbedHost{position:fixed;left:-9999px;top:0;width:200px;height:200px;overflow:hidden;pointer-events:none}
+/* Question « afficher la video » : le lecteur YouTube devient visible (display : grand, centre ; gestionnaire seul : vignette). */
+.questionEmbedHost.isVideo{left:50%;top:50%;transform:translate(-50%,-50%);width:min(72vw,124vh);height:min(40.5vw,69.7vh);z-index:2400;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.55);background:#000}
+body.mode-control .questionEmbedHost.isVideo{left:auto;right:16px;top:auto;bottom:16px;transform:none;width:320px;height:180px;z-index:900}
+.questionEmbedHost.isVideo iframe{width:100%;height:100%;border:0}
 .questionEmbedBar{display:flex;align-items:center;gap:.6rem;margin:.4rem 0}
 
 /* ---- ATELIER : epreuves, questions et scenarios (modale plein ecran, mode gestionnaire) ---- */

@@ -124,6 +124,7 @@ def validate(path):
             if mu:
                 if not (isinstance(mu, str) and MEDIA_URL.match(mu)): r.err(qw, 'media_url doit être un lien YouTube ou Spotify')
                 elif re.search(r'(playlist|/album/|list=)', mu): r.err(qw, 'media_url : un morceau ou une vidéo, pas une playlist ni un album')
+            if q.get('media_show') and 'youtube' not in str(q.get('media_url') or ''): r.warn(qw, 'media_show : vidéo affichée seulement pour un lien YouTube')
             if q.get('media_start') is not None and (not isint(q['media_start']) or q['media_start'] < 0): r.warn(qw, 'media_start : entier ≥ 0 (secondes)')
             if rtype == 'qcm':
                 o = q.get('qcm_options')

@@ -163,6 +163,7 @@ ensureColumn('epreuves', 'description', 'TEXT'); // petit descriptif pour choisi
 ensureColumn('questions', 'host_note', 'TEXT');
 ensureColumn('questions', 'media_url', 'TEXT'); // lien YouTube/Spotify joue via lecteur integre (voir playlist.js)
 ensureColumn('questions', 'media_start', 'INTEGER'); // debut de lecture en secondes (YouTube)
+ensureColumn('questions', 'media_show', 'INTEGER NOT NULL DEFAULT 0'); // 1 = afficher la video YouTube (sinon son seul)
 ensureColumn('questions', 'hint', 'TEXT'); // indice/anecdote, distinct de host_note (la reponse)
 ensureColumn('scenarios', 'show_menu_on_display', 'INTEGER NOT NULL DEFAULT 1');
 ensureColumn('scenarios', 'vote_settings', 'TEXT'); // JSON : reglages par defaut du vote de l'epreuve suivante (voir normalizeVoteSettings)
@@ -368,6 +369,7 @@ app.delete('/api/epreuves/:id', (req, res) => {
 app.post('/api/epreuves/:id/questions', (req, res) => {
   const { text, images, audio_path, video_path, qcm_options, qcm_correct_index, host_note, hint, media_url, media_start, teaser } = req.body || {};
   const media = normalizeMedia(media_url, media_start);
+  const showVideo = req.body && req.body.media_show ? 1 : 0;
   const orderIndex = nextOrderIndexStmt.get(req.params.id).next;
   const id = insertQuestionStmt.run(
     req.params.id, orderIndex, text || null,
@@ -377,6 +379,7 @@ app.post('/api/epreuves/:id/questions', (req, res) => {
     host_note || null, hint || null, media.url, media.start, (teaser || '').trim() || null
   ).lastInsertRowid;
   if (req.body && req.body.difficulty !== undefined) setDifficultyStmt.run(cleanDifficulty(req.body.difficulty), id);
+  if (showVideo) db.prepare('UPDATE questions SET media_show=1 WHERE id=?').run(id);
   res.json({ id });
 });
 
@@ -391,6 +394,7 @@ app.put('/api/questions/:id', (req, res) => {
     req.params.id
   );
   if (req.body && req.body.difficulty !== undefined) setDifficultyStmt.run(cleanDifficulty(req.body.difficulty), req.params.id);
+  db.prepare('UPDATE questions SET media_show=? WHERE id=?').run(req.body && req.body.media_show && media.url ? 1 : 0, req.params.id);
   res.json({ ok: true });
 });
 

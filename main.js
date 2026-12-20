@@ -860,7 +860,7 @@ function destroyEmbed(){
   var e = embed;
   embed = null;
   try { if(e.provider === 'youtube' && e.player && e.player.destroy) e.player.destroy(); else if(e.player && e.player.destroy) e.player.destroy(); } catch(err){}
-  $('#questionEmbedHost').html('<div id="questionEmbedPlayer"></div>');
+  $('#questionEmbedHost').removeClass('isVideo').html('<div id="questionEmbedPlayer"></div>');
 }
 function embedReportPlaying(){
   var st = lastBuzzState;
@@ -879,11 +879,12 @@ function embedErrorToast(code){
   showToast('La musique de cette question ne démarre pas : ' + why + '. Changez le lien dans l\'Atelier (éditeur de question › lien YouTube).', 'error');
 }
 function setupEmbed(q){
-  var key = q.id + '|' + q.media_url + '|' + (q.media_start || 0);
+  var key = q.id + '|' + q.media_url + '|' + (q.media_start || 0) + '|' + (q.media_show ? 1 : 0);
   if(embed && embed.key === key) return;
   destroyEmbed();
   var info = parseEmbedUrl(q.media_url);
   if(!info) return;
+  $('#questionEmbedHost').toggleClass('isVideo', !!q.media_show && info.provider === 'youtube');
   var e = embed = { key: key, provider: info.provider, start: q.media_start || 0, ready: false, player: null, lastCmd: null };
   loadEmbedApi(info.provider, function(api){
     if(embed !== e) return;
@@ -891,7 +892,7 @@ function setupEmbed(q){
       // Iframe creee ici avec une politique de referent explicite : YouTube refuse l'integration (erreur 153,
       // « erreur de configuration du lecteur ») quand la page n'envoie aucun referent (Referrer-Policy: no-referrer).
       var ifr = document.createElement('iframe');
-      ifr.id = 'questionEmbedPlayer'; ifr.width = 200; ifr.height = 200;
+      ifr.id = 'questionEmbedPlayer'; ifr.width = q.media_show ? '100%' : 200; ifr.height = q.media_show ? '100%' : 200;
       ifr.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
       ifr.setAttribute('allow', 'autoplay; encrypted-media');
       ifr.src = 'https://www.youtube.com/embed/' + encodeURIComponent(info.id) + '?enablejsapi=1&controls=0&playsinline=1&rel=0&start=' + e.start + '&origin=' + encodeURIComponent(location.origin);
@@ -3090,7 +3091,7 @@ function addQuestionsFromImages(files){
 function questionPayload(e, q){
   var payload = {
     text: q.text || '', images: q.images || [], audio_path: q.audio_path || null, video_path: q.video_path || null,
-    media_url: q.media_url || '', media_start: q.media_start || '', host_note: q.host_note || '', hint: q.hint || '', teaser: q.teaser || '', difficulty: q.difficulty || null
+    media_url: q.media_url || '', media_start: q.media_start || '', media_show: !!q.media_show, host_note: q.host_note || '', hint: q.hint || '', teaser: q.teaser || '', difficulty: q.difficulty || null
   };
   if(e.response_type === 'qcm'){
     var opts = q.qcm_options || [];
@@ -3136,6 +3137,7 @@ function renderQuestionEditor(){
   $('#questionHostNoteInput').val(q.host_note || '');
   $('#questionMediaUrlInput').val(q.media_url || '');
   $('#questionMediaStartInput').val(q.media_start || '');
+  $('#questionMediaShowInput').prop('checked', !!q.media_show);
   $('#questionHintInput').val(q.hint || '');
   $('#questionDifficultyInput').val(q.difficulty ? String(q.difficulty) : '');
   $('#questionTeaserInput').val(q.teaser || '');
@@ -3190,6 +3192,7 @@ $('#questionTeaserInput').on('input', function(){
 $('#questionDifficultyInput').on('change', function(){ var q = curQuestion(); if(!q) return; q.difficulty = parseInt($(this).val(), 10) || null; saveQuestionLater(); renderQuestionsList(); });
 $('#questionHintInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.hint = $(this).val(); saveQuestionLater(); });
 $('#questionMediaUrlInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_url = $(this).val().trim(); saveQuestionLater(); renderPreview(); renderUrlPreview(); });
+$('#questionMediaShowInput').on('change', function(){ var q = curQuestion(); if(!q) return; q.media_show = $(this).prop('checked'); saveQuestionLater(); renderUrlPreview(); });
 $('#questionMediaStartInput').on('input', function(){ var q = curQuestion(); if(!q) return; q.media_start = parseInt($(this).val(), 10) || null; saveQuestionLater(); });
 
 // Medias : fichiers deposes ou choisis, envoyes aussitot ; chaque type a sa place
@@ -3228,7 +3231,7 @@ function renderUrlPreview(){
   var $p = $('#atUrlPreview');
   if(!emb){ $p.prop('hidden', true).html(''); return; }
   $p.prop('hidden', false).html('<button type="button" class="atBtn atSm" id="atUrlPlay">▶ Écouter l\'extrait (' + (emb.provider === 'youtube' ? 'YouTube' : 'Spotify') + ')</button>' +
-    '<span class="atHelp"> Sur l\'écran de jeu, le son seul est diffusé : aucune image.</span>');
+    '<span class="atHelp">' + (q.media_show && emb.provider === 'youtube' ? ' Sur l\'écran de jeu, la vidéo sera affichée.' : ' Sur l\'écran de jeu, le son seul est diffusé : aucune image.') + '</span>');
 }
 $(document).on('click', '#atUrlPlay', function(){
   var q = curQuestion(), emb = q && q.media_url ? parseEmbedUrl(q.media_url) : null; if(!emb) return;

@@ -49,6 +49,7 @@ Extensions de médias autorisées : `.jpg .jpeg .png .gif .webp` (images), `.mp3
 | `teaser` | annonce affichée avant la question (≤ 1000). **Obligatoire si joker ou pari est activé** sur l'épreuve |
 | `media_url` | lien **YouTube ou Spotify** d'un morceau/clip (pas de playlist ni d'album) ; réécrit en lien canonique à l'import |
 | `media_start` | secondes de départ (YouTube seulement) |
+| `media_show` | `true` = afficher la vidéo YouTube sur l'écran (extrait de film, clip) ; absent/`false` = son seul (blind test) |
 
 Pour un buzzer ou une réponse directe, la bonne réponse n'a pas de champ dédié : mets-la dans `host_note` (l'animateur la voit).
 

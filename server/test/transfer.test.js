@@ -164,3 +164,28 @@ test('descriptif de scenario : API, export/import, mise a jour', async () => {
   assert.deepEqual(r.scenarios.replaced, ['ScDesc']);
   assert.match((await get()).description, /familiale/);
 });
+
+test('question musicale : option « afficher la video » (API, export/import)', async () => {
+  const { id } = await api('POST', '/api/epreuves', { name: 'Clips', response_type: 'qcm' });
+  const url = 'https://www.youtube.com/watch?v=fJ9rUzIMcZQ';
+  const q1 = (await api('POST', `/api/epreuves/${id}/questions`, { text: 'Son seul', qcm_options: ['a', 'b'], qcm_correct_index: 0, media_url: url })).id;
+  const q2 = (await api('POST', `/api/epreuves/${id}/questions`, { text: 'Video', qcm_options: ['a', 'b'], qcm_correct_index: 0, media_url: url, media_show: true })).id;
+  const qsOf = async (eid) => (await api('GET', '/api/epreuves')).find((e) => e.id === eid).questions;
+  const list = () => qsOf(id);
+  let qs = await list();
+  assert.equal(qs.find((q) => q.id === q1).media_show, 0);
+  assert.equal(qs.find((q) => q.id === q2).media_show, 1);
+  await api('PUT', `/api/questions/${q1}`, { text: 'Son seul', qcm_options: ['a', 'b'], qcm_correct_index: 0, media_url: url, media_show: true });
+  await api('PUT', `/api/questions/${q2}`, { text: 'Video', qcm_options: ['a', 'b'], qcm_correct_index: 0, media_url: '', media_show: true }); // sans lien : remis a 0
+  qs = await list();
+  assert.equal(qs.find((q) => q.id === q1).media_show, 1);
+  assert.equal(qs.find((q) => q.id === q2).media_show, 0);
+  await api('PUT', `/api/questions/${q2}`, { text: 'Video', qcm_options: ['a', 'b'], qcm_correct_index: 0, media_url: url, media_show: true });
+  const zip = Buffer.from(await (await fetch(base + `/api/export?epreuves=${id}`)).arrayBuffer());
+  const exp = JSON.parse(readZip(zip).get('quiz.json').read().toString()).epreuves[0].questions;
+  assert.deepEqual(exp.map((q) => !!q.media_show), [true, true]);
+  await api('DELETE', `/api/epreuves/${id}`);
+  await importRaw(zip);
+  const nid = (await api('GET', '/api/epreuves')).find((e) => e.name === 'Clips').id;
+  assert.deepEqual((await qsOf(nid)).map((q) => q.media_show), [1, 1]);
+});
