@@ -872,7 +872,13 @@
             <!-- ===== Scenarios ===== -->
             <section id="atelierSc" class="atCols atSc" hidden>
               <aside class="atPanel" id="atScCardsBox">
-                <header><h2>Scénarios</h2><button type="button" class="atBtn atPri atSm" id="atScNewCard">+ Nouveau</button></header>
+                <header><h2>Scénarios</h2>
+                  <div class="atMenu"><button type="button" class="atBtn atPri atSm" data-menu aria-haspopup="true" aria-expanded="false">+ Nouveau ▾</button>
+                    <div class="atMenuList atRight" hidden role="menu">
+                      <button type="button" id="atScNewCard" role="menuitem">Scénario vide</button>
+                      <button type="button" id="atScImportCard" role="menuitem">Depuis une archive (.zip / .json)…</button>
+                    </div></div>
+                </header>
                 <div class="atPad"><input type="text" class="form-control form-control-sm" id="atScCardSearch" placeholder="Rechercher un scénario…" aria-label="Rechercher un scénario"></div>
                 <ul id="atScCards" class="atScCards"></ul>
               </aside>

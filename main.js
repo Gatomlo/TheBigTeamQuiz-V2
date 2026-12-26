@@ -4241,7 +4241,7 @@ $('#atelierModal').on('click', '[data-menu]', function(ev){
 $('#atelierModal').on('click', '.atMenuList button', function(){ $('#atelierModal .atMenuList').prop('hidden', true); $('#atelierModal [data-menu]').attr('aria-expanded', 'false'); });
 $(document).on('click', function(){ $('#atelierModal .atMenuList').prop('hidden', true); });
 $(document).on('keydown', function(ev){ if(ev.key === 'Escape') $('#atelierModal .atMenuList').prop('hidden', true); });
-$('#atImportButton, #atScImport').on('click', function(){ $('#atImportFile').val('').trigger('click'); });
+$('#atImportButton, #atScImport, #atScImportCard').on('click', function(){ $('#atImportFile').val('').trigger('click'); });
 // Fenetre plein ecran de progression d'import. L'envoi est suivi en pourcentage (XMLHttpRequest) ; le traitement par
 // le serveur, d'une duree inconnue, est une barre animee. Fermer la page pendant l'envoi annule tout proprement (le
 // serveur ne traite l'archive qu'une fois recue en entier, dans une transaction : tout ou rien).
