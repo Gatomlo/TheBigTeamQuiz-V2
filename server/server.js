@@ -1696,7 +1696,8 @@ function setDecision(team, payload) {
   if (isEliminated(team, s)) return { ok: false, error: 'Votre équipe est éliminée.' };
   payload = payload || {};
   const joker = !!(s.joker.enabled && payload.joker && jokersLeft(team, s) > 0);
-  const bet = s.bet.enabled ? gm.clampBet(payload.bet, teamScores[team] || 0) : 0;
+  const placed = q.decisions[team] && q.decisions[team].bet; // un pari valide ne se modifie plus
+  const bet = s.bet.enabled ? (placed || gm.clampBet(payload.bet, teamScores[team] || 0)) : 0;
   q.decisions[team] = { joker, bet };
   scheduleRevealIfAllDecided(info);
   return { ok: true, decision: { joker, bet } };
@@ -2267,14 +2268,20 @@ function broadcastState() {
   const forDisplay = currentState(false, true); // idem + note de l'animateur de la question revelee
   for (const [id, s] of io.sockets.sockets) {
     const role = socketRoles.get(id);
-    s.emit('state', role === 'control' ? full : (role === 'display' ? forDisplay : redacted));
+    let view = role === 'control' ? full : (role === 'display' ? forDisplay : redacted);
+    // Scores masques : chaque telephone continue de recevoir les points de SA propre equipe.
+    const mine = s.data.team;
+    if (view === redacted && redacted.scoresHidden && teams.includes(mine)) {
+      view = Object.assign({}, redacted, { teamScores: { [mine]: teamScores[mine] || 0 } });
+    }
+    s.emit('state', view);
   }
 }
 
 // Evenements Socket.IO que les joueurs (telephones) et le projecteur ont le droit d'emettre : tout le reste est du
 // pilotage de la partie, reserve a l'animateur. Derriere la passerelle, la poignee de main porte le cookie de session
 // de la passerelle, que identify(req) (fourni par attachToServer) transforme en { user, role }.
-const SOCKET_PUBLIC_EVENTS = new Set(['embed-error', 'register-role', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'set-ready', 'disconnect']);
+const SOCKET_PUBLIC_EVENTS = new Set(['embed-error', 'register-role', 'watch-team', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'set-ready', 'disconnect']);
 let gatewayIdentify = null;
 
 function registerSocketHandlers() {
@@ -2293,6 +2300,12 @@ io.on('connection', (socket) => {
   socket.emit('state', currentState());
 
   // Envoye par chaque ecran a la connexion pour s'identifier ('control', 'display' ou 'phone').
+  socket.on('watch-team', (team) => {
+    if (typeof team !== 'string') return;
+    socket.data.team = team;
+    broadcastState();
+  });
+
   socket.on('register-role', (role) => {
     const previous = socketRoles.get(socket.id);
     if (previous === 'display') displayClientCount--;

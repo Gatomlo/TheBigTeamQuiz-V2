@@ -340,8 +340,6 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid 
 .announceLabel { margin: 0; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; font-size: .8rem; }
 .jokerButton.isOn { background: linear-gradient(135deg, var(--pb), var(--pc)); color: #2b1100; border-color: transparent; }
 .betRow { width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 6px; text-align: left; }
-.betRow label { font-weight: 700; }
-.bigBet { border-color: var(--bad) !important; box-shadow: 0 0 0 2px var(--bad); }
 
 /* ---- Accessibilite : texte plus grand, contraste renforce ---- */
 body.a11yPhone { font-size: 1.15em; }
@@ -361,3 +359,11 @@ body.a11yPhone input, body.a11yPhone select { border: 2px solid #000; }
 .autoText { margin: 6px 0 14px; line-height: 1.4; white-space: pre-line; }
 .autoBlock .confirmButton { width: 100%; font-size: 1.25rem; padding: 16px; }
 .autoBlock .confirmButton:disabled { opacity: .7; }
+
+/* Un bouton "hidden" doit disparaitre meme si sa classe impose un display. */
+[hidden]{ display:none !important; }
+.betLabel{ margin:6px 0; font-weight:700; }
+.betChoices{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.betChoice{ font:inherit; font-size:1.3em; font-weight:700; padding:18px 8px; border-radius:14px; border:2px solid #E0701F; background:#FF934F; color:#2A1D15; cursor:pointer; }
+.betChoice.isOn{ background:#4B967D; border-color:#4B967D; color:#fff; }
+.betChoice:disabled:not(.isOn){ background:transparent; border-color:rgba(127,127,127,.4); color:rgba(127,127,127,.8); cursor:not-allowed; }

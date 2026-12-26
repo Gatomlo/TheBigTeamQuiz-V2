@@ -1686,7 +1686,9 @@ body.mode-control .teamPhoneBtn[hidden],body.mode-control .phoneBtn[hidden]{disp
 /* Question « afficher la video » : le lecteur YouTube devient visible (display : grand, centre ; gestionnaire seul : vignette). */
 .questionEmbedHost.isVideo{left:50%;top:50%;transform:translate(-50%,-50%);width:min(72vw,124vh);height:min(40.5vw,69.7vh);z-index:2400;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.55);background:#000}
 body.mode-control .questionEmbedHost.isVideo{left:auto;right:16px;top:auto;bottom:16px;transform:none;width:320px;height:180px;z-index:900}
-.questionEmbedHost.isVideo iframe{width:100%;height:100%;border:0}
+.questionEmbedHost.isVideo iframe{position:absolute;left:0;top:-100%;width:100%;height:300%;border:0}
+/* Cadre trois fois plus haut que la zone visible : le titre YouTube (la reponse !) tombe hors champ. */
+.questionEmbedHost.vidCover iframe{visibility:hidden}
 .questionEmbedBar{display:flex;align-items:center;gap:.6rem;margin:.4rem 0}
 
 /* ---- ATELIER : epreuves, questions et scenarios (modale plein ecran, mode gestionnaire) ---- */
@@ -2122,3 +2124,25 @@ body.mode-control .scenarioSelectDesc{font-size:12px;font-style:italic;opacity:.
 .displayAutoTeam.isReady{ background: rgba(75,150,125,.35); border-color: #4B967D; }
 body.mode-control #displayAutoOverlay{ display: none !important; }
 .autoPanel{ margin: 10px 0; padding: 12px; border-radius: 12px; border: 1px solid rgba(255,147,79,.5); background: rgba(255,147,79,.08); }
+
+/* ---- Projecteur : tout tient sur un ecran (bandeau des equipes + question + image) ---- */
+body.mode-display #modePanel, body.mode-display #questionBuzzStatus{ display:none !important; }
+body.mode-display .displayTeamScores{ max-width:calc(100vw - 280px); }
+body.mode-display .displayTeamScores.manyTeams{ gap:6px; padding:6px 10px; }
+body.mode-display .displayTeamScores.manyTeams .displayTeamChip{ font-size:1em; padding:3px 9px; }
+body.mode-display .displayTeamChip.chipAnswered{ background:rgba(255,147,79,.55); }
+body.mode-display .displayTeamChip.chipCorrect{ background:#2e7d32; }
+body.mode-display .displayTeamChip.chipWrong{ background:#c62828; }
+body.mode-display #currentQuestionPanel{ padding-top:calc(var(--bannerH, 70px) + 12px); }
+body.mode-display #currentQuestionPanel:has(#questionContent:not([hidden])){ height:100vh; min-height:0; display:flex; flex-direction:column; }
+body.mode-display #questionContent:not([hidden]){ flex:1; min-height:0; display:flex; flex-direction:column; }
+body.mode-display #questionContent>*{ flex-shrink:0; }
+body.mode-display .questionText{ font-size:clamp(22px, 5vh, 44px); }
+body.mode-display #questionImages:not(:empty){ flex:1 1 0; min-height:0; flex-wrap:nowrap; align-items:center; }
+body.mode-display #questionImages img{ min-width:0; max-width:100%; max-height:100%; object-fit:contain; }
+body.mode-display #questionVideo:not([hidden]){ flex:1 1 0; min-height:0; width:100%; }
+body.mode-display .mainContainer{ margin-top:0; }
+body.mode-display #slidePanel{ padding-top:0; padding-bottom:0; }
+body.mode-display #currentQuestionPanel{ margin-top:0; margin-bottom:0; padding-bottom:12px; }
+body.mode-display .answerRevealBox{ margin:0; padding:8px 14px; }
+body.mode-display .answerRevealText{ font-size:clamp(20px, 4.5vh, 40px); }

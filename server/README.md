@@ -130,7 +130,7 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
   decide, `revealAt` dans l'etat), `catchup.visible` (le telephone voit le retard sur la moyenne, sinon bonus discret).
 - Bilan de fin d'epreuve : `scoreboardVisible = { type: 'recap', rows }` (gain, bonnes reponses, paris, vies),
   affiche sur le display au retour au menu.
-- Telephone : l'equipe est conservee au rechargement ; confirmation avant une grosse mise (>= 3 et > moitie du score).
+- Telephone : l'equipe est conservee au rechargement ; pari en 4 boutons (1, 5, 10, 50), valide au premier appui et non modifiable ; `watch-team` pour recevoir ses points meme scores masques.
 - Les telephones et le display ne recoivent plus `host_note`, `hint` ni `qcm_correct_index` (etat filtre par role
   dans `currentForClient`).
 

@@ -455,8 +455,10 @@ function renderDisplayBanner(state){
     // sinon ca clignoterait en permanence pour rien.
     var justChanged = lastDisplayedTeamScores[name] !== undefined && lastDisplayedTeamScores[name] !== score;
     lastDisplayedTeamScores[name] = score;
-    $scores.append('<span class="displayTeamChip' + (justChanged && !state.scoresHidden ? ' scoreBump' : '') + '">'+name+' : '+(state.scoresHidden ? '🔒' : score)+modeChipExtras(state, name)+'</span>');
+    var status = chipStatus(state, name);
+    $scores.append('<span class="displayTeamChip ' + status.cls + (justChanged && !state.scoresHidden ? ' scoreBump' : '') + '">'+escapeHtml(name)+' : '+(state.scoresHidden ? '🔒' : score)+modeChipExtras(state, name)+status.mark+'</span>');
   });
+  $scores.toggleClass('manyTeams', state.teams.length > 8);
   // Le compte a rebours du temps de reponse (quand une equipe a la parole) est
   // integre directement dans cette notification plutot que dans un cercle a
   // part, pour que ce soit sans ambiguite "le temps qu'il reste a CETTE equipe".
@@ -472,6 +474,25 @@ function renderDisplayBanner(state){
     $status.hide();
   }
   renderDisplayCountdown(state);
+  // La question commence sous le bandeau, quelle que soit sa hauteur (nombre d'equipes).
+  document.documentElement.style.setProperty('--bannerH', $('#displayBanner').outerHeight() + 'px');
+}
+// Etat d'une equipe affiche dans sa pastille du projecteur : a repondu / juste / faux (jamais la reponse elle-meme).
+function chipStatus(state, name){
+  var none = { cls: '', mark: '' };
+  var game = state.game;
+  if(!game || !game.current || !game.epreuveStarted || game.menuVisible) return none;
+  var mode = game.current.mode;
+  if(mode && mode.phase === 'announce') return mode.decidedTeams.indexOf(name) !== -1 ? { cls: 'chipAnswered', mark: ' ✔' } : none;
+  var v = game.validations[name];
+  if(v && v.status === 'correct') return { cls: 'chipCorrect', mark: ' ✅' + (v.points > 0 ? ' +' + v.points : '') };
+  if(v && v.status === 'wrong') return { cls: 'chipWrong', mark: ' ❌' + (v.points < 0 ? ' ' + v.points : '') };
+  var a = game.answers[name], good = game.current.answer;
+  // Bonne reponse revelee (QCM sans points automatiques) : on la juge ici.
+  if(a && good) return a.value === good.index ? { cls: 'chipCorrect', mark: ' ✅' } : { cls: 'chipWrong', mark: ' ❌' };
+  if(a) return { cls: 'chipAnswered', mark: ' ✔' };
+  if(game.current.responseType === 'buzzer' && state.round.excludedTeams.indexOf(name) !== -1) return { cls: 'chipWrong', mark: ' ❌' };
+  return none;
 }
 
 // Compte a rebours visuel : temps imparti pour buzzer sur cette epreuve
@@ -492,7 +513,12 @@ function renderDisplayCountdown(state){
     $barFill.css('width', pct + '%').toggleClass('timerBarUrgent', secondsLeft <= 3);
     $barWrap.prop('hidden', false);
   }
-  if(state.round.activeTeam){
+  var mode = state.game && state.game.current && state.game.epreuveStarted && !state.game.menuVisible ? state.game.current.mode : null;
+  if(mode && mode.phase === 'announce' && mode.decisionEndsAt){
+    var decisionLeft = Math.max(0, Math.ceil((mode.decisionEndsAt - Date.now())/1000));
+    $countdown.text(decisionLeft).toggleClass('urgent', decisionLeft <= 3).css('display', 'flex');
+    $barWrap.prop('hidden', true);
+  } else if(state.round.activeTeam){
     $countdown.hide();
     $barWrap.prop('hidden', true);
   } else if(state.round.reflectionEndsAt){
@@ -860,7 +886,7 @@ function destroyEmbed(){
   var e = embed;
   embed = null;
   try { if(e.provider === 'youtube' && e.player && e.player.destroy) e.player.destroy(); else if(e.player && e.player.destroy) e.player.destroy(); } catch(err){}
-  $('#questionEmbedHost').removeClass('isVideo').html('<div id="questionEmbedPlayer"></div>');
+  $('#questionEmbedHost').removeClass('isVideo vidCover').html('<div id="questionEmbedPlayer"></div>');
 }
 function embedReportPlaying(){
   var st = lastBuzzState;
@@ -884,7 +910,7 @@ function setupEmbed(q){
   destroyEmbed();
   var info = parseEmbedUrl(q.media_url);
   if(!info) return;
-  $('#questionEmbedHost').toggleClass('isVideo', !!q.media_show && info.provider === 'youtube');
+  $('#questionEmbedHost').toggleClass('isVideo', !!q.media_show && info.provider === 'youtube').addClass('vidCover');
   var e = embed = { key: key, provider: info.provider, start: q.media_start || 0, ready: false, player: null, lastCmd: null };
   // Repli : un lecteur qui ne devient jamais pret (reseau, blocage) est signale comme en erreur apres 12 s.
   setTimeout(function(){ if(embed === e && !e.ready && buzzSocket && APP_MODE !== 'control') buzzSocket.emit('embed-error', 'timeout'); }, 12000);
@@ -902,7 +928,11 @@ function setupEmbed(q){
       e.player = new api.Player('questionEmbedPlayer', {
         events: {
           onReady: function(){ embedMarkReady(e); },
-          onStateChange: function(ev){ if(embed === e && ev.data === 1) embedReportPlaying(); },
+          onStateChange: function(ev){
+            if(embed !== e) return;
+            if(ev.data !== 3) $('#questionEmbedHost').toggleClass('vidCover', ev.data !== 1); // 3 = mise en memoire tampon
+            if(ev.data === 1) embedReportPlaying();
+          },
           onError: function(ev){ if(buzzSocket && APP_MODE !== 'control') buzzSocket.emit('embed-error', ev && ev.data); if(APP_MODE === 'control') embedErrorToast(ev && ev.data); }
         }
       });
@@ -2169,6 +2199,7 @@ function renderAnswersReceived(state){
   var game = state.game;
   var $list = $('#answersReceivedList');
   $list.html('');
+  if(APP_MODE === 'display') return; // le projecteur montre l'etat des reponses dans les pastilles du haut
   var responseType = game.current.responseType;
   var qcmOptions = game.current.question.qcm_options;
   state.teams.forEach(function(name){
@@ -2179,18 +2210,13 @@ function renderAnswersReceived(state){
       displayValue = (responseType === 'qcm' && qcmOptions) ? (qcmOptions[answer.value] != null ? qcmOptions[answer.value] : answer.value) : answer.value;
     }
     var statusHtml;
-    if(APP_MODE === 'display'){
-      var badge = !answer ? '⏳' : (!validation ? '⏳' : (validation.status === 'correct' ? '✅ +' + validation.points : '❌' + (validation.points < 0 ? ' ' + validation.points : '')));
-      statusHtml = '<span class="answerStatusBadge">' + badge + '</span>';
-    } else if(answer){
+    if(answer){
       statusHtml = '<button type="button" class="btn btn-sm btn-success validateAnswerBtn" data-team="' + name + '" data-correct="1"' + (validation ? ' disabled' : '') + '>✓</button> '
         + '<button type="button" class="btn btn-sm btn-danger validateAnswerBtn" data-team="' + name + '" data-correct="0"' + (validation ? ' disabled' : '') + '>✗</button>';
     } else {
       statusHtml = '<span class="text-muted">en attente</span>';
     }
-    // Sur l'ecran d'affichage, ne jamais montrer la reponse elle-meme (meme
-    // validee) pour ne pas influencer les equipes qui n'ont pas encore repondu.
-    var valueHtml = (APP_MODE !== 'display' && answer) ? ('<span class="answerValue">' + displayValue + '</span>') : '';
+    var valueHtml = answer ? ('<span class="answerValue">' + displayValue + '</span>') : '';
     var rowClass = 'answerRow' + (validation && validation.status === 'correct' ? ' answerCorrect' : (validation && validation.status === 'wrong' ? ' answerWrong' : ''));
     $list.append('<div class="' + rowClass + '"><span class="answerTeamName">' + name + '</span>' + valueHtml + statusHtml + '</div>');
   });
@@ -2415,7 +2441,7 @@ function modeFormHtml(){
     '<label class="atCheck"><input type="checkbox" data-m="joker.enabled"> Joker <small>(points multipliés, avec annonce du thème)</small></label>' +
     '<div class="atTwo atSub" data-m-sub="joker.enabled">' + modeNum('joker.multiplier', 'Multiplicateur') + modeNum('joker.count', 'Jokers par équipe') +
       '<div><label class="atLbl">Valable pour<select class="form-select form-select-sm" data-m="joker.scope"><option value="scenario">Tout le scénario</option><option value="epreuve">Cette épreuve</option></select></label></div></div>' +
-    '<label class="atCheck"><input type="checkbox" data-m="bet.enabled"> Pari <small>(mise libre, minimum 1 point : on gagne la mise seule si juste, on la perd sinon ; sans mise, aucun point)</small></label>' +
+    '<label class="atCheck"><input type="checkbox" data-m="bet.enabled"> Pari <small>(mise de 1, 5, 10 ou 50 points : on gagne la mise seule si juste, on la perd sinon ; sans mise, aucun point)</small></label>' +
     '<div class="atSub" data-m-sub="decision">' + modeNum('decisionSeconds', 'Temps pour décider du joker / pari', '(s, 0 = l\'animateur révèle à la main)') +
       '<label class="atCheck"><input type="checkbox" data-m="revealWhenAllDecided"> Révéler dès que toutes les équipes ont choisi</label>' +
       '<div class="atHelp">⚠ Joker et pari demandent une <b>annonce du thème</b> sur chaque question (champ « Annonce » de l\'éditeur).</div></div>' +
@@ -4089,7 +4115,7 @@ function modeRules(s){
     suddendeath: 'La première équipe qui prend la main la garde tant qu\'elle répond juste.'
   }[s.mode] || '');
   if(s.joker && s.joker.enabled) out.push('🃏 Joker : points ×' + s.joker.multiplier + ' (' + s.joker.count + ' par équipe, annoncé avant la question).');
-  if(s.bet && s.bet.enabled) out.push('🎲 Pari : mise libre (min. 1 pt) ; si juste on gagne la mise seule (pas les points de la question), sinon on la perd. Sans mise, aucun point.');
+  if(s.bet && s.bet.enabled) out.push('🎲 Pari : mise de 1, 5, 10 ou 50 points (dans la limite de ses points) ; si juste on gagne la mise seule (pas les points de la question), sinon on la perd. Sans mise, aucun point.');
   if(s.elimination && s.elimination.enabled) out.push('❤ ' + s.elimination.lives + ' vie(s) par équipe ; la dernière en jeu gagne ' + s.elimination.bonus + ' pts.');
   if(s.chain && s.chain.enabled) out.push('🔥 Chaîne : bonnes réponses d\'affilée ×2, ×3… (max ×' + s.chain.cap + ').');
   if(s.catchup && s.catchup.enabled) out.push('⬆ Rattrapage : jusqu\'à +' + s.catchup.maxBonusPct + ' % pour les équipes en retard' + (s.catchup.onlyLast ? ' (dernière seulement)' : '') + '.');
