@@ -169,6 +169,14 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
 - **Suppression** : `DELETE /api/scenarios/:id?withEpreuves=1` supprime aussi les épreuves qui ne servent que dans ce scénario, leurs
   questions et leurs médias devenus orphelins (les épreuves utilisées ailleurs sont conservées).
 
+## Étapes de vote et vote réservé aux derniers
+
+- Atelier › Scénarios : le bouton 🗳 d'une étape la transforme en vote ; les options (`scenario_epreuves.vote_group`, `vote_last`) gardent chacune leurs réglages (mode, points, pioche). La même épreuve peut y figurer plusieurs fois avec des modes différents.
+- Une épreuve jouée n'est plus reproposée ; les autres options du vote sont écartées (`game.skippedEpreuveIds`) mais peuvent revenir dans une étape suivante.
+- `vote_settings.stepLaunch` : `manual` (évènement `start-step-vote {group}`) ou `auto` (à l'arrivée sur l'étape). Égalité ou aucun vote : l'animateur tranche (`set-vote-winner`). En autonome : lancement automatique et tirage au sort.
+- `vote_last` (étape) et `vote_settings.lastOnly` (vote libre) : seules les équipes ayant le moins de points votent (`vote.voters`).
+- Les joueurs voient le nom, les étiquettes de mode et, sur ⓘ, la règle du mode ; jamais le descriptif. Test : `test/votestep.test.js`.
+
 ## Scénario autonome (sans animateur)
 
 Réglage `vote_settings.autopilot` d'un scénario (Atelier › Scénarios › « Mode autonome ») : `enabled`, `readySeconds` (attente max. des équipes, 0 = illimitée), `questionSeconds` (temps par question si l'épreuve n'a pas de minuteur), `revealSeconds` (pause après la bonne réponse), `recapSeconds` (bilan entre deux épreuves), `decisionSeconds` (annonce joker/pari si non réglée). Épreuves **QCM uniquement** (les autres sont ignorées ; le contrôle avant soirée les signale). Déroulé : « Prêts ? » (téléphones + display) → présentation de l'épreuve (descriptif) → « Prêts ? » → questions → bonne réponse → question suivante → bilan → épreuve suivante → classement final. Évènements : `set-ready {team}` (public) ; animateur : `auto-pause`, `auto-resume`, `auto-skip` (passer l'étape), `auto-stop` (reprendre la main). État : `game.auto {phase: lobby|intro|play|recap, ready, endsAt, nextAt, paused, readyAll, settings}`.

@@ -1249,7 +1249,7 @@ function renderCrumb(state){
   if(game && game.hasScenario && game.current && !game.menuVisible){
     title = game.current.epreuveName;
     sub = 'Question ' + (game.current.questionIndex + 1) + '/' + game.current.totalQuestionsInEpreuve +
-      ' · épreuve ' + (game.current.epreuveIndex + 1) + '/' + game.current.totalEpreuves +
+      ' · épreuve ' + game.current.stepNumber + '/' + game.current.totalEpreuves +
       (game.epreuveStarted ? '' : ' · pas encore lancée');
   }
   $('#crumbT').text(title);
@@ -1272,28 +1272,38 @@ function renderSidebarEpreuves(state){
   var hasScenario = !!(game && game.hasScenario);
   var epreuves = hasScenario ? (game.epreuves || []) : [];
   var playedIds = hasScenario ? (game.playedEpreuveIds || []) : [];
+  var skippedIds = hasScenario ? (game.skippedEpreuveIds || []) : [];
   var currentIndex = (hasScenario && game.current && !game.menuVisible) ? game.current.epreuveIndex : -1;
   $('#controlMenuHint').prop('hidden', !(hasScenario && (game.menuVisible || !game.current)));
-  var key = JSON.stringify([epreuves.map(function(e){ return [e.id, e.name, e.defaultPoints, e.category, e.description]; }), playedIds, currentIndex]);
+  var key = JSON.stringify([epreuves.map(function(e){ return [e.id, e.name, e.defaultPoints, e.category, e.description, e.voteGroup, e.tags]; }), playedIds, skippedIds, currentIndex]);
   if(key === lastSidebarEpreuvesKey) return;
   lastSidebarEpreuvesKey = key;
   if(!epreuves.length){
     $list.html('<div class="sbl" style="padding-top:0">' + (hasScenario ? 'Aucune épreuve dans ce scénario.' : 'Lancez un scénario pour voir ses épreuves.') + '</div>');
     return;
   }
-  var html = '';
+  var html = '', step = 0;
   epreuves.forEach(function(ep, i){
     var isPlayed = playedIds.indexOf(ep.id) !== -1;
     var isCurrent = i === currentIndex;
-    html += '<button type="button" class="ep menuEpreuveRow' + (isPlayed ? ' playedEpreuve' : '') + '" data-epreuve-id="' + escapeHtml(ep.id) + '"' +
+    var grouped = !!ep.voteGroup;
+    var first = !grouped || !i || epreuves[i - 1].voteGroup !== ep.voteGroup;
+    if(first) step++;
+    if(grouped && first) html += '<div class="epGroup"><span>' + step + ' · 🗳 Étape de vote</span><button type="button" data-step-vote="' + ep.voteGroup + '">Faire voter</button></div>';
+    var isSkipped = skippedIds.indexOf(ep.id) !== -1;
+    html += '<button type="button" class="ep menuEpreuveRow' + (isPlayed ? ' playedEpreuve' : '') + (grouped ? ' epOption' : '') + (isSkipped ? ' epSkipped' : '') + '" data-epreuve-id="' + escapeHtml(ep.id) + '"' +
       (isCurrent ? ' aria-current="true"' : '') + ' title="' + escapeHtml(ep.description ? ep.description + ' — cliquer pour lancer' : 'Lancer cette épreuve') + '">' +
-      '<span class="epn">' + (isPlayed ? ic('check') : (i + 1)) + '</span>' +
-      '<span class="epname">' + escapeHtml(ep.name) + '</span>' +
+      '<span class="epn">' + (isPlayed ? ic('check') : (grouped ? '•' : step)) + '</span>' +
+      '<span class="epname">' + escapeHtml(ep.name) + (grouped ? '<small>' + escapeHtml((ep.tags || []).join(' · ')) + '</small>' : '') + '</span>' +
       '<span class="pts">' + (ep.defaultPoints != null ? ep.defaultPoints + ' pts' : '') + '</span>' +
       '</button>';
   });
   $list.html(html);
 }
+
+$(document).on('click', '[data-step-vote]', function(){
+  if(APP_MODE === 'control' && buzzSocket) buzzSocket.emit('start-step-vote', { group: Number($(this).attr('data-step-vote')) }, voteStartError);
+});
 
 // Anneau de temps du buzzer en direct : reflexion (avant verrouillage auto) ou
 // temps de reponse de l'equipe a la parole. Ne reconstruit aucun bouton :
@@ -1387,6 +1397,15 @@ function voteSecondsLeft(vote){
   return vote && vote.endsAt ? Math.max(0, Math.ceil((vote.endsAt - Date.now()) / 1000)) : null;
 }
 
+function voteTagsHtml(ep){
+  return (ep.tags || []).map(function(t){ return ' <span class="voteTag">' + escapeHtml(t) + '</span>'; }).join('');
+}
+$('#stepVoteButton').on('click', function(){
+  if(!buzzSocket || !lastBuzzState) return;
+  buzzSocket.emit('start-step-vote', { group: lastBuzzState.game.pendingVoteGroup }, voteStartError);
+});
+function voteStartError(r){ if(r && !r.ok) showToast(r.error || 'Impossible de lancer le vote.', 'error'); }
+
 var lastVoteControlKey = '';
 function renderVoteControl(state){
   if(APP_MODE !== 'control') return;
@@ -1394,6 +1413,7 @@ function renderVoteControl(state){
   var game = state.game;
   var hasScenario = !!(game && game.hasScenario);
   $('#openVoteSetupButton').prop('hidden', !(hasScenario && game.menuVisible && !vote));
+  $('#stepVoteButton').prop('hidden', !(hasScenario && game.menuVisible && !vote && !game.auto && game.pendingVoteGroup != null));
   var $panel = $('#votePanel');
   if(!vote){
     $panel.prop('hidden', true);
@@ -1402,7 +1422,7 @@ function renderVoteControl(state){
   }
   $panel.prop('hidden', false);
   $('#controlMenuHint').prop('hidden', true);
-  var key = JSON.stringify([vote.status, vote.options, vote.tally, vote.votedTeams, vote.totalTeams, vote.winnerId, vote.drawn, vote.noVotes, vote.autoLaunch]);
+  var key = JSON.stringify([vote.status, vote.options, vote.tally, vote.votedTeams, vote.totalTeams, vote.winnerId, vote.drawn, vote.noVotes, vote.autoLaunch, vote.needsHost, vote.voters]);
   if(key !== lastVoteControlKey){
     lastVoteControlKey = key;
     var isOpen = vote.status === 'open';
@@ -1410,8 +1430,10 @@ function renderVoteControl(state){
     (vote.options || []).forEach(function(id){ totalVotes += (vote.tally && vote.tally[id]) || 0; });
     $('#voteTitle').text(isOpen ? 'Vote en cours : épreuve suivante' : 'Vote terminé');
     var progress = vote.votedTeams.length + ' / ' + vote.totalTeams + ' équipe' + (vote.totalTeams !== 1 ? 's' : '') + ' ont voté' +
-      (isOpen && !vote.live ? ' · scores visibles par vous seul jusqu\'au résultat' : '');
-    if(!isOpen && vote.noVotes) progress = 'Personne n\'a voté : épreuve tirée au sort.';
+      (isOpen && !vote.live ? ' · scores visibles par vous seul jusqu\'au résultat' : '') +
+      (vote.voters ? ' · réservé à ' + vote.voters.join(', ') : '');
+    if(!isOpen && vote.needsHost) progress = (vote.noVotes ? 'Personne n\'a voté' : 'Égalité') + ' : à vous de trancher (« Choisir »).';
+    else if(!isOpen && vote.noVotes) progress = 'Personne n\'a voté : épreuve tirée au sort.';
     else if(!isOpen && vote.drawn) progress = 'Égalité : épreuve tirée au sort parmi les ex æquo.';
     $('#voteProgress').text(progress);
     var optionsHtml = '';
@@ -1422,7 +1444,7 @@ function renderVoteControl(state){
       var voters = Object.keys(vote.votes || {}).filter(function(team){ return vote.votes[team] === id; });
       var isWinner = !isOpen && vote.winnerId === id;
       optionsHtml += '<div class="voteOpt' + (isWinner ? ' isWinner' : '') + '">' +
-        '<div class="voteOptHead"><span class="voteOptName" title="' + escapeHtml(ep.description || '') + '">' + categoryIcon(ep.category) + ' ' + escapeHtml(ep.name) + '</span>' +
+        '<div class="voteOptHead"><span class="voteOptName" title="' + escapeHtml(ep.description || '') + '">' + categoryIcon(ep.category) + ' ' + escapeHtml(ep.name) + voteTagsHtml(ep) + '</span>' +
         '<span class="voteOptCount">' + count + '</span>' +
         (!isOpen && !isWinner ? '<button type="button" class="reveal" data-vote-pick="' + escapeHtml(id) + '">Choisir</button>' : '') +
         (isWinner ? '<span class="voteOptCrown">' + ic('check') + 'Gagnante</span>' : '') + '</div>' +
@@ -1435,7 +1457,7 @@ function renderVoteControl(state){
     $('#voteActions').html(isOpen
       ? '<button type="button" id="endVoteButton" class="btn btn-primary btn-sm">Clôturer le vote</button>' +
         '<button type="button" id="cancelVoteButton" class="btn btn-outline-secondary btn-sm">Annuler le vote</button>'
-      : '<button type="button" id="launchVoteWinnerButton" class="btn btn-success btn-sm" data-epreuve-id="' + escapeHtml(vote.winnerId) + '">▶ Choisir « ' + escapeHtml(winner ? winner.name : '?') + ' »</button>' +
+      : (vote.winnerId != null ? '<button type="button" id="launchVoteWinnerButton" class="btn btn-success btn-sm" data-epreuve-id="' + escapeHtml(vote.winnerId) + '">▶ Choisir « ' + escapeHtml(winner ? winner.name : '?') + ' »</button>' : '') +
         '<button type="button" id="cancelVoteButton" class="btn btn-outline-secondary btn-sm">Annuler</button>');
   }
   renderVoteCountdown(state);
@@ -1472,11 +1494,14 @@ function openVoteSetup(){
   var game = lastBuzzState.game;
   var settings = game.voteSettings || {};
   var played = game.playedEpreuveIds || [];
+  var skipped = game.skippedEpreuveIds || [];
   var html = '';
   (game.epreuves || []).forEach(function(ep){
     var isPlayed = played.indexOf(ep.id) !== -1;
-    html += '<label class="voteSetupRow"><input type="checkbox" class="form-check-input" value="' + escapeHtml(ep.id) + '"' + (isPlayed ? '' : ' checked') + '> ' +
-      categoryIcon(ep.category) + ' ' + escapeHtml(ep.name) + (isPlayed ? ' <span class="text-muted">(déjà jouée)</span>' : '') +
+    // Par defaut : ni les epreuves jouees ou ecartees, ni les options preparees pour une etape de vote.
+    var checked = !isPlayed && skipped.indexOf(ep.id) === -1 && !ep.voteGroup;
+    html += '<label class="voteSetupRow"><input type="checkbox" class="form-check-input" value="' + escapeHtml(ep.id) + '"' + (checked ? ' checked' : '') + '> ' +
+      categoryIcon(ep.category) + ' ' + escapeHtml(ep.name) + voteTagsHtml(ep) + (isPlayed ? ' <span class="text-muted">(déjà jouée)</span>' : '') +
       (ep.description ? '<small class="voteSetupDesc d-block text-muted">' + escapeHtml(ep.description) + '</small>' : '') + '</label>';
   });
   $('#voteSetupEpreuves').html(html);
@@ -1484,6 +1509,7 @@ function openVoteSetup(){
   $('#voteSetupDuration').val(typeof settings.duration === 'number' ? settings.duration : 30);
   $('#voteSetupLive').prop('checked', !!settings.live);
   $('#voteSetupAutoLaunch').prop('checked', !!settings.autoLaunch);
+  $('#voteSetupLastOnly').prop('checked', !!settings.lastOnly);
   $('#voteSetupError').prop('hidden', true);
   $('#voteSetupModal').modal('show');
 }
@@ -1499,7 +1525,8 @@ $('#startVoteButton').on('click', function(){
     count: parseInt($('#voteSetupCount').val(), 10) || 0,
     duration: Math.max(0, parseInt($('#voteSetupDuration').val(), 10) || 0),
     live: $('#voteSetupLive').is(':checked'),
-    autoLaunch: $('#voteSetupAutoLaunch').is(':checked')
+    autoLaunch: $('#voteSetupAutoLaunch').is(':checked'),
+    lastOnly: $('#voteSetupLastOnly').is(':checked')
   }, function(result){
     if(result && result.ok){ $('#voteSetupModal').modal('hide'); }
     else { $('#voteSetupError').text((result && result.error) || 'Impossible de lancer le vote.').prop('hidden', false); }
@@ -1529,7 +1556,7 @@ function renderDisplayVote(state){
     displayVoteDrawStart = Date.now();
   }
   var drawing = !isOpen && vote.drawn && (Date.now() - displayVoteDrawStart) < VOTE_DRAW_MS;
-  var key = JSON.stringify([vote.status, vote.options, vote.tally, vote.winnerId, vote.startedAt]);
+  var key = JSON.stringify([vote.status, vote.options, vote.tally, vote.winnerId, vote.startedAt, vote.needsHost]);
   if(key !== lastDisplayVoteKey){
     lastDisplayVoteKey = key;
     var maxCount = 1;
@@ -1541,6 +1568,7 @@ function renderDisplayVote(state){
       cards += '<div class="voteCard" data-id="' + escapeHtml(id) + '">' +
         '<div class="voteCardIcon">' + categoryIcon(ep.category) + '</div>' +
         '<div class="voteCardName">' + escapeHtml(ep.name) + '</div>' +
+        '<div class="voteCardTags">' + voteTagsHtml(ep) + '</div>' +
         (count !== null ? '<div class="voteCardBar"><i style="width:' + Math.round(count / maxCount * 100) + '%"></i></div><div class="voteCardCount">' + count + '</div>' : '') +
         '</div>';
     });
@@ -1553,9 +1581,10 @@ function renderDisplayVote(state){
     var id = $(this).data('id');
     $(this).toggleClass('flash', flashId !== null && id === flashId)
       .toggleClass('isWinner', !isOpen && !drawing && vote.winnerId === id)
-      .toggleClass('dim', !isOpen && !drawing && vote.winnerId !== id);
+      .toggleClass('dim', !isOpen && !drawing && vote.winnerId != null && vote.winnerId !== id);
   });
-  $('#displayVoteTitle').text(isOpen ? 'Votez pour la prochaine épreuve !' : (drawing ? 'Égalité… tirage au sort !' : 'Prochaine épreuve :'));
+  $('#displayVoteTitle').text(isOpen ? 'Votez pour la prochaine épreuve !' : (vote.needsHost ? (vote.noVotes ? 'L\'animateur choisit !' : 'Égalité ! L\'animateur tranche') : (drawing ? 'Égalité… tirage au sort !' : 'Prochaine épreuve :')));
+  $('#displayVoteWho').text(vote.voters ? vote.voters.join(', ') + (vote.voters.length > 1 ? ' choisissent' : ' choisit') : '').prop('hidden', !vote.voters);
   var footer = '';
   if(isOpen){
     footer = vote.votedTeams.length + ' / ' + vote.totalTeams + ' équipes ont voté' + (vote.live ? '' : ' · résultat à la fin du vote');
@@ -1605,7 +1634,7 @@ function renderAutoControl(state){
   if(!auto){ $p.prop('hidden', true); return; }
   $p.prop('hidden', false);
   $('#controlMenuHint').prop('hidden', true);
-  var labels = { lobby: 'Attente des équipes avant le début', intro: 'Présentation de l\'épreuve · attente des équipes', play: 'Épreuve en cours', recap: 'Bilan de l\'épreuve' };
+  var labels = { lobby: 'Attente des équipes avant le début', intro: 'Présentation de l\'épreuve · attente des équipes', play: 'Épreuve en cours', recap: 'Bilan de l\'épreuve', vote: 'Vote des équipes pour la suite' };
   var total = (state.teams || []).length;
   var txt = (labels[auto.phase] || '') + ((auto.phase === 'lobby' || auto.phase === 'intro') ? ' · ' + auto.ready.length + ' / ' + total + ' prêtes' : '') + (auto.paused ? ' · ⏸ en pause' : '');
   $('#autoPanelStatus').text(txt);
@@ -2082,7 +2111,7 @@ function renderQuestionContent(state){
     APP_MODE === 'display'
       ? ''
       : 'Question ' + (game.current.questionIndex + 1) + '/' + game.current.totalQuestionsInEpreuve +
-        ' — Épreuve ' + (game.current.epreuveIndex + 1) + '/' + game.current.totalEpreuves
+        ' — Épreuve ' + game.current.stepNumber + '/' + game.current.totalEpreuves
   );
   var announcing = !!(game.current.mode && game.current.mode.phase === 'announce');
   $('#questionText').text(announcing && APP_MODE === 'display' ? '📣 ' + (game.current.mode.teaser || 'Thème mystère') : (q.text || ''));
@@ -2153,13 +2182,13 @@ function renderEpreuvesMenu(state){
   var shown = 0;
   epreuves.forEach(function(ep){
     var isPlayed = playedIds.indexOf(ep.id) !== -1;
-    if(APP_MODE === 'display' && isPlayed) return;
+    if(APP_MODE === 'display' && (isPlayed || (game.skippedEpreuveIds || []).indexOf(ep.id) !== -1)) return;
     shown++;
     var $row = $('<div class="epreuveRow menuEpreuveRow"></div>').attr('data-epreuve-id', ep.id);
     if(isPlayed) $row.addClass('playedEpreuve');
     var questionCount = ep.questionCount || 0;
     $row.html(
-      '<span class="menuEpreuveName">' + (isPlayed ? '✅ ' : '') + categoryIcon(ep.category) + ' ' + ep.name + '</span>' +
+      '<span class="menuEpreuveName">' + (isPlayed ? '✅ ' : '') + categoryIcon(ep.category) + ' ' + ep.name + (ep.voteGroup ? voteTagsHtml(ep) : '') + '</span>' +
       '<span class="menuEpreuvePoints">' + questionCount + ' question' + (questionCount !== 1 ? 's' : '') + ' · ' + ep.defaultPoints + ' pts</span>' +
       (APP_MODE === 'control' && ep.description ? '<span class="menuEpreuveDesc">' + escapeHtml(ep.description) + '</span>' : '')
     );
@@ -3596,6 +3625,8 @@ function fillScenarioVoteForm(settings){
   $('#scenarioVoteDurationInput').val(typeof settings.duration === 'number' ? settings.duration : 30);
   $('#scenarioVoteLiveInput').prop('checked', !!settings.live);
   $('#scenarioVoteAutoLaunchInput').prop('checked', !!settings.autoLaunch);
+  $('#scenarioVoteLastInput').prop('checked', !!settings.lastOnly);
+  $('#scenarioVoteStepLaunchInput').val(settings.stepLaunch === 'auto' ? 'auto' : 'manual');
   var ap = settings.autopilot || {};
   $('#scenarioAutoInput').prop('checked', !!ap.enabled);
   $('#scenarioAutoReadyInput').val(typeof ap.readySeconds === 'number' ? ap.readySeconds : 60);
@@ -3614,6 +3645,8 @@ function readScenarioVoteForm(){
     duration: Math.max(0, parseInt($('#scenarioVoteDurationInput').val(), 10) || 0),
     live: $('#scenarioVoteLiveInput').is(':checked'),
     autoLaunch: $('#scenarioVoteAutoLaunchInput').is(':checked'),
+    lastOnly: $('#scenarioVoteLastInput').is(':checked'),
+    stepLaunch: $('#scenarioVoteStepLaunchInput').val(),
     autopilot: readScenarioAutoForm()
   };
 }
@@ -3632,8 +3665,9 @@ function selectScenario(id){
   fillScenarioVoteForm(scenario.vote_settings);
   fillScenarioFxForm(scenario.fx_rules);
   chosenEpreuvesForScenario = scenario.epreuves.map(function(se){
-    return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override, mode_override: se.mode_override || null, duration_override: se.duration_override || null, pick_count: se.pick_count || null };
+    return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override, mode_override: se.mode_override || null, duration_override: se.duration_override || null, pick_count: se.pick_count || null, vote_group: se.vote_group || null, vote_last: !!se.vote_last };
   });
+  atScTargetGroup = null;
   renderScenarioView();
 }
 function renderScenarioSelect(){
@@ -3699,27 +3733,74 @@ $('#atScLib').on('click keydown', 'li[data-id]', function(ev){
   if(ev.type === 'keydown' && ev.key !== 'Enter' && ev.key !== ' ') return;
   ev.preventDefault();
   if(!currentScenarioId){ showToast('Créez ou choisissez d\'abord un scénario.', 'error'); return; }
-  chosenEpreuvesForScenario.push({ epreuve_id: parseInt($(this).attr('data-id'), 10), response_type_override: null, default_points_override: null, mode_override: null });
+  var added = { epreuve_id: parseInt($(this).attr('data-id'), 10), response_type_override: null, default_points_override: null, mode_override: null, vote_group: null, vote_last: false };
+  var members = groupMembers(atScTargetGroup);
+  if(members.length){ // nouvelle option de l'etape de vote visee
+    added.vote_group = atScTargetGroup;
+    added.vote_last = chosenEpreuvesForScenario[members[0]].vote_last;
+    chosenEpreuvesForScenario.splice(members[members.length - 1] + 1, 0, added);
+  } else chosenEpreuvesForScenario.push(added);
   onScenarioChanged();
 });
+
+// ---- Etapes de vote : les entrees de meme vote_group (toujours contigues) sont les options d'une etape ----
+var atScTargetGroup = null;
+function groupMembers(group){
+  var out = [];
+  if(group) chosenEpreuvesForScenario.forEach(function(s, i){ if(s.vote_group === group) out.push(i); });
+  return out;
+}
+// Etapes du deroule : une entree seule, ou toutes les options d'un vote.
+function scenarioBlocks(list){
+  var blocks = [], byGroup = {};
+  list.forEach(function(s){
+    if(s.vote_group && byGroup[s.vote_group]) byGroup[s.vote_group].push(s);
+    else { var b = [s]; blocks.push(b); if(s.vote_group) byGroup[s.vote_group] = b; }
+  });
+  return blocks;
+}
+function setBlocks(blocks){ chosenEpreuvesForScenario = [].concat.apply([], blocks); }
+function atScSetTarget(group){
+  atScTargetGroup = group;
+  atScLeft(group ? 'lib' : 'cards');
+  renderScenarioTarget();
+}
+function renderScenarioTarget(){
+  var n = 0, found = 0;
+  scenarioBlocks(chosenEpreuvesForScenario).forEach(function(b){ n++; if(atScTargetGroup && b[0].vote_group === atScTargetGroup) found = n; });
+  $('#atScTarget').prop('hidden', !found).text(found ? '🗳 Choisissez les options à ajouter à l\'étape ' + found + '. La même épreuve peut être ajoutée plusieurs fois, puis réglée avec 🎮.' : '');
+}
 
 function renderScenarioSteps(){
   var $list = $('#atScOrder');
   refreshFxEpreuveOptions();
   $('#atScEmpty').prop('hidden', chosenEpreuvesForScenario.length > 0);
   var vote = readScenarioVoteForm();
+  var stepNo = 0, optNo = 0;
   var html = chosenEpreuvesForScenario.map(function(step, i){
+    var group = step.vote_group, prev = chosenEpreuvesForScenario[i - 1], next = chosenEpreuvesForScenario[i + 1];
+    var first = !group || !prev || prev.vote_group !== group, last = !group || !next || next.vote_group !== group;
+    if(first){ stepNo++; optNo = 0; }
+    var label = group ? stepNo + String.fromCharCode(97 + (optNo++)) : stepNo;
+    var head = '';
+    if(group && first){
+      var n = groupMembers(group).length;
+      head = '<li class="atGroupHead" data-group="' + group + '"><b>' + stepNo + ' · 🗳 Vote entre ' + plural(n, 'option') + '</b>' +
+        (n < 2 ? '<span class="atWarnText">ajoutez une 2e option</span>' : '') +
+        '<label class="atGroupLast"><input type="checkbox" class="form-check-input" data-glast' + (step.vote_last ? ' checked' : '') + '> réservé aux derniers</label>' +
+        '<span class="atActs"><button type="button" data-gadd title="Ajouter une option">+ Option</button><button type="button" data-gup aria-label="Monter l\'étape">↑</button><button type="button" data-gdown aria-label="Descendre l\'étape">↓</button><button type="button" data-gsplit title="Défaire le vote : les options redeviennent des étapes séparées">Défaire</button></span></li>';
+    }
     var e = epreuveById(step.epreuve_id);
     if(!e) return '';
     var miss = missingAnswers(e);
     var eff = effectiveModeSettings(step, e);
     var link = '';
-    if(i < chosenEpreuvesForScenario.length - 1){
+    if(i < chosenEpreuvesForScenario.length - 1 && last && !(next && next.vote_group)){
       link = '<li class="atVoteLink' + (vote.auto ? '' : ' atOff') + '" aria-hidden="true">' +
         (vote.auto ? 'Vote : ' + (vote.count ? vote.count + ' au hasard' : 'toutes les restantes') + ' · ' + (vote.duration ? vote.duration + ' s' : 'clôture manuelle') : 'Choix manuel de l\'animateur') + '</li>';
     }
-    return '<li class="atStep" draggable="true" data-index="' + i + '">' +
-      '<span class="atStepNo">' + (i + 1) + '</span><span class="atGrip" title="Glisser pour réordonner">⋮⋮</span>' +
+    return head + '<li class="atStep' + (group ? ' atOption' : '') + '" draggable="true" data-index="' + i + '">' +
+      '<span class="atStepNo">' + label + '</span><span class="atGrip" title="Glisser pour réordonner">⋮⋮</span>' +
       '<div class="atGrow"><div class="atStepName">' + categoryIcon(e.category) + ' ' + escapeHtml(e.name) + '</div>' + (e.description ? '<div class="atDesc">' + escapeHtml(e.description) + '</div>' : '') +
       '<div class="atStepMeta">' + RESPONSE_LABELS[step.response_type_override || e.response_type] + ' · ' + (step.pick_count > 0 && step.pick_count < e.questions.length ? '🎲 ' + step.pick_count + ' tirées au hasard parmi ' + e.questions.length : plural(e.questions.length, 'question')) + ' · ~' + Math.max(1, Math.round(estimateMinutes(e, step))) + ' min' + (step.duration_override ? ' (fixé)' : '') +
       (miss ? ' · <span class="atWarnText">' + plural(miss, 'sans réponse', 'sans réponse') + '</span>' : '') +
@@ -3727,11 +3808,12 @@ function renderScenarioSteps(){
  '<label class="atStepPts" title="Durée prévue dans ce scénario (minutes). Vide = estimation automatique.">min <input type="number" min="1" max="600" class="form-control form-control-sm" value="' + (step.duration_override || '') + '" placeholder="' + Math.max(1, Math.round(estimateMinutes(e, { pick_count: step.pick_count }))) + '" data-dur aria-label="Durée prévue en minutes"></label>' +
       '<label class="atStepPts" title="Pioche : ne jouer que N questions tirées au hasard à chaque partie. Vide = toutes.">🎲 <input type="number" min="1" max="500" class="form-control form-control-sm" value="' + (step.pick_count || '') + '" placeholder="tout" data-pick aria-label="Nombre de questions tirées au hasard"></label>' +
       '<label class="atStepPts">pts <input type="number" min="1" class="form-control form-control-sm" value="' + stepPoints(step, e) + '" data-pts aria-label="Points par question"></label>' +
-      '<span class="atActs"><button type="button" data-modes aria-label="Mode de jeu" title="Mode de jeu pour ce scénario" aria-expanded="' + (step._modesOpen ? 'true' : 'false') + '">🎮</button><button type="button" data-up aria-label="Monter">↑</button><button type="button" data-down aria-label="Descendre">↓</button><button type="button" data-rm aria-label="Retirer du scénario">✕</button></span></li>' +
+      '<span class="atActs">' + (group ? '' : '<button type="button" data-vote aria-label="Proposer au vote" title="Transformer en étape de vote (ajouter des options)">🗳</button>') + '<button type="button" data-modes aria-label="Mode de jeu" title="Mode de jeu pour ce scénario" aria-expanded="' + (step._modesOpen ? 'true' : 'false') + '">🎮</button><button type="button" data-up aria-label="Monter">↑</button><button type="button" data-down aria-label="Descendre">↓</button><button type="button" data-rm aria-label="Retirer du scénario">✕</button></span></li>' +
       (step._modesOpen ? '<li class="atStepModes" data-index="' + i + '"><div class="atHelp">Réglages de « ' + escapeHtml(e.name) + ' » <b>pour ce scénario uniquement</b> (l\'épreuve elle-même n\'est pas modifiée).</div>' + modeFormHtml() +
         '<button type="button" class="atBtn atSm" data-modes-reset' + (step.mode_override ? '' : ' disabled') + '>Revenir aux réglages de l\'épreuve</button></li>' : '') + link;
   }).join('');
   $list.html(html);
+  renderScenarioTarget();
   // Formulaires de mode ouverts : remplis avec les reglages effectifs de l'etape.
   $list.find('.atStepModes').each(function(){
     var step = chosenEpreuvesForScenario[parseInt($(this).attr('data-index'), 10)], e = step && epreuveById(step.epreuve_id);
@@ -3757,13 +3839,45 @@ $('#atScOrder').on('click', '[data-modes-reset]', function(){
   onScenarioChanged();
 });
 function stepIndex(el){ return parseInt($(el).closest('.atStep').attr('data-index'), 10); }
-$('#atScOrder').on('click', '[data-up]', function(){
-  var i = stepIndex(this); if(i <= 0) return;
-  var a = chosenEpreuvesForScenario; var t = a[i-1]; a[i-1] = a[i]; a[i] = t; onScenarioChanged();
+// Monter / descendre : une option bouge dans son vote ; une etape (ou tout un vote) saute par-dessus la voisine.
+function moveStep(i, delta){
+  var a = chosenEpreuvesForScenario, step = a[i];
+  if(!step) return;
+  if(step.vote_group){
+    var other = a[i + delta];
+    if(!other || other.vote_group !== step.vote_group) return;
+    a[i + delta] = step; a[i] = other; onScenarioChanged();
+  } else moveBlock(step, delta);
+}
+function moveBlock(step, delta){
+  var blocks = scenarioBlocks(chosenEpreuvesForScenario);
+  var i = blocks.findIndex(function(b){ return b.indexOf(step) !== -1; }), j = i + delta;
+  if(i < 0 || j < 0 || j >= blocks.length) return;
+  var t = blocks[i]; blocks[i] = blocks[j]; blocks[j] = t;
+  setBlocks(blocks); onScenarioChanged();
+}
+$('#atScOrder').on('click', '[data-up]', function(){ moveStep(stepIndex(this), -1); });
+$('#atScOrder').on('click', '[data-down]', function(){ moveStep(stepIndex(this), 1); });
+function headGroup(el){ return Number($(el).closest('.atGroupHead').attr('data-group')); }
+$('#atScOrder').on('click', '[data-vote]', function(){
+  var step = chosenEpreuvesForScenario[stepIndex(this)]; if(!step) return;
+  step.vote_group = 1 + Math.max.apply(null, [0].concat(chosenEpreuvesForScenario.map(function(s){ return s.vote_group || 0; })));
+  atScSetTarget(step.vote_group);
+  onScenarioChanged();
 });
-$('#atScOrder').on('click', '[data-down]', function(){
-  var i = stepIndex(this), a = chosenEpreuvesForScenario; if(i >= a.length - 1) return;
-  var t = a[i+1]; a[i+1] = a[i]; a[i] = t; onScenarioChanged();
+$('#atScOrder').on('click', '[data-gadd]', function(){ atScSetTarget(headGroup(this)); });
+$('#atScOrder').on('click', '[data-gup], [data-gdown]', function(){
+  moveBlock(chosenEpreuvesForScenario[groupMembers(headGroup(this))[0]], $(this).is('[data-gup]') ? -1 : 1);
+});
+$('#atScOrder').on('click', '[data-gsplit]', function(){
+  groupMembers(headGroup(this)).forEach(function(i){ chosenEpreuvesForScenario[i].vote_group = null; chosenEpreuvesForScenario[i].vote_last = false; });
+  atScSetTarget(null);
+  onScenarioChanged();
+});
+$('#atScOrder').on('change', '[data-glast]', function(){
+  var on = this.checked;
+  groupMembers(headGroup(this)).forEach(function(i){ chosenEpreuvesForScenario[i].vote_last = on; });
+  onScenarioChanged();
 });
 $('#atScOrder').on('click', '[data-rm]', function(){
   chosenEpreuvesForScenario.splice(stepIndex(this), 1); onScenarioChanged();
@@ -3803,7 +3917,10 @@ $('#atScOrder')
     ev.preventDefault();
     var target = parseInt($(this).attr('data-index'), 10);
     if(draggedStepIndex === null || draggedStepIndex === target) return;
+    var over = chosenEpreuvesForScenario[target];
     var moved = chosenEpreuvesForScenario.splice(draggedStepIndex, 1)[0];
+    moved.vote_group = over.vote_group; // depose sur une option : rejoint ce vote ; sur une etape seule : en sort
+    moved.vote_last = over.vote_last;
     chosenEpreuvesForScenario.splice(target, 0, moved);
     draggedStepIndex = null;
     onScenarioChanged();
@@ -3816,12 +3933,17 @@ function scenariosUsing(epreuveId){
 // Controle « avant la soiree » d'une liste d'etapes : bilan + points a corriger (avec action de correction).
 function scenarioReadiness(steps0, fx, auto){
   var steps = steps0.map(function(s){ return { step: s, e: epreuveById(s.epreuve_id) }; }).filter(function(x){ return x.e; });
-  var r = { steps: steps, issues: [], oks: [] };
+  // Un vote ne joue qu'une de ses options : la duree et les points comptent la premiere seulement.
+  var played = scenarioBlocks(steps0).map(function(b){ return steps.filter(function(x){ return x.step === b[0]; })[0]; }).filter(Boolean);
+  var r = { steps: played, issues: [], oks: [] };
+  var all = steps;
+  steps = played;
   r.minutes = steps.reduce(function(sum, x){ return sum + estimateMinutes(x.e, x.step); }, 0);
   r.questions = steps.reduce(function(sum, x){ return sum + stepQuestionCount(x.e, x.step); }, 0);
   r.points = steps.reduce(function(sum, x){ return sum + stepQuestionCount(x.e, x.step) * stepPoints(x.step, x.e); }, 0);
   var bad = function(text, fix){ r.issues.push({ text: text, fix: fix || null }); };
   if(!steps.length){ bad('Le scénario est vide'); return r; }
+  steps = all;
   var missEps = steps.filter(function(x){ return missingAnswers(x.e) > 0; });
   var missing = missEps.reduce(function(sum, x){ return sum + missingAnswers(x.e); }, 0);
   if(missing) bad(plural(missing, 'réponse manquante', 'réponses manquantes') + ' : ' + missEps.map(function(x){ return x.e.name + ' (' + missingAnswers(x.e) + ')'; }).join(', '), { type: 'answers', epreuve: missEps[0].e.id });
@@ -3829,15 +3951,18 @@ function scenarioReadiness(steps0, fx, auto){
   var annEps = steps.filter(function(x){ return modeNeedsAnnounce(effectiveModeSettings(x.step, x.e)) && missingTeasers(x.e) > 0; });
   if(annEps.length) bad('Annonces manquantes (obligatoires avec joker / pari) : ' + annEps.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: annEps[0].e.id });
   else r.oks.push('Annonces présentes pour les modes joker / pari');
-  var ids = steps.map(function(x){ return x.e.id; });
+  // Une epreuve n'est jouee qu'une fois : pas deux etapes fixes identiques (dans des votes, c'est permis).
+  var ids = steps.filter(function(x){ return !x.step.vote_group; }).map(function(x){ return x.e.id; });
   if(new Set(ids).size !== ids.length) bad('Une épreuve apparaît plusieurs fois'); else r.oks.push('Pas de doublon');
+  var lone = scenarioBlocks(steps0).filter(function(b){ return b[0].vote_group && b.length < 2; });
+  if(lone.length) bad(plural(lone.length, 'étape de vote avec une seule option', 'étapes de vote avec une seule option'));
   var empty = steps.filter(function(x){ return x.e.questions.length === 0; });
   var short = steps.filter(function(x){ return x.e.questions.length > 0 && x.e.questions.length < 3; });
   if(empty.length) bad('Épreuve sans question : ' + empty.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: empty[0].e.id });
   else if(short.length) bad('Moins de 3 questions : ' + short.map(function(x){ return x.e.name; }).join(', '), { type: 'epreuve', epreuve: short[0].e.id });
   else r.oks.push('Chaque épreuve a au moins 3 questions');
   if(auto && auto.enabled){
-    r.minutes = steps.reduce(function(sum, x){
+    r.minutes = played.reduce(function(sum, x){
       var n = stepQuestionCount(x.e, x.step), t = x.e.timer_enabled && x.e.timer_seconds > 0 ? x.e.timer_seconds : auto.questionSeconds;
       return sum + (n * (t + auto.revealSeconds) + auto.recapSeconds + 20) / 60;
     }, 0);
@@ -3912,8 +4037,8 @@ $('#atScCards').on('click keydown', '.atScCard', function(ev){
 });
 $('#atScNewCard').on('click', function(){ $('#newScenarioButton').trigger('click'); });
 function atScLeft(mode){ $('#atScCardsBox').prop('hidden', mode === 'lib'); $('#atScLibBox').prop('hidden', mode !== 'lib'); }
-$('#atScAddEp').on('click', function(){ atScLeft('lib'); $('#atScSearch').trigger('focus'); });
-$('#atScBack').on('click', function(){ atScLeft('cards'); });
+$('#atScAddEp').on('click', function(){ atScTargetGroup = null; renderScenarioTarget(); atScLeft('lib'); $('#atScSearch').trigger('focus'); });
+$('#atScBack').on('click', function(){ atScSetTarget(null); });
 
 // ---- Enregistrement automatique du scenario ----
 function scenarioPayload(){
@@ -3923,7 +4048,7 @@ function scenarioPayload(){
     vote_settings: readScenarioVoteForm(),
     fx_rules: readScenarioFxForm(),
     epreuves: chosenEpreuvesForScenario.map(function(s){
-      return { epreuve_id: s.epreuve_id, response_type_override: s.response_type_override, default_points_override: s.default_points_override, mode_override: s.mode_override || null, duration_override: s.duration_override || null, pick_count: s.pick_count || null };
+      return { epreuve_id: s.epreuve_id, response_type_override: s.response_type_override, default_points_override: s.default_points_override, mode_override: s.mode_override || null, duration_override: s.duration_override || null, pick_count: s.pick_count || null, vote_group: s.vote_group || null, vote_last: !!s.vote_last };
     }) };
 }
 function onScenarioChanged(){
@@ -4834,7 +4959,9 @@ function fxRuleRowHtml(r){
     '<button type="button" class="atBtn atSm atDel" data-fx-del title="Supprimer la règle">×</button></div>';
 }
 function fxEpreuveOptionsHtml(){
-  return '<option value="">Toutes les épreuves</option>' + chosenEpreuvesForScenario.map(function(st){
+  return '<option value="">Toutes les épreuves</option>' + chosenEpreuvesForScenario.filter(function(st, i, all){
+    return all.findIndex(function(x){ return x.epreuve_id === st.epreuve_id; }) === i; // une seule ligne par epreuve
+  }).map(function(st){
     var e = epreuveById(st.epreuve_id); return e ? '<option value="' + e.id + '">' + escapeHtml(e.name) + '</option>' : '';
   }).join('');
 }

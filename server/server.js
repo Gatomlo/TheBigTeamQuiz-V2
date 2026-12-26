@@ -171,6 +171,8 @@ ensureColumn('scenario_epreuves', 'mode_override', 'TEXT'); // JSON partiel : su
 ensureColumn('questions', 'difficulty', 'INTEGER'); // 1 facile, 2 moyen, 3 difficile (indicatif, animateur seulement)
 ensureColumn('scenario_epreuves', 'duration_override', 'INTEGER'); // duree prevue (minutes) propre a ce scenario
 ensureColumn('scenario_epreuves', 'pick_count', 'INTEGER'); // pioche : ne jouer que N questions tirees au hasard
+ensureColumn('scenario_epreuves', 'vote_group', 'INTEGER'); // etapes de meme numero = options d'une meme etape de vote
+ensureColumn('scenario_epreuves', 'vote_last', 'INTEGER'); // vote d'etape reserve aux equipes ayant le moins de points
 ensureColumn('epreuves', 'tags', 'TEXT'); // JSON : etiquettes libres (tableau de textes courts)
 ensureColumn('games', 'scenario_name', 'TEXT'); // scenario joue (historique par scenario)
 ensureColumn('games', 'epreuves_played', 'TEXT');
@@ -252,7 +254,7 @@ function cleanTags(raw) {
 const setTagsStmt = db.prepare('UPDATE epreuves SET tags=? WHERE id=?');
 const setDifficultyStmt = db.prepare('UPDATE questions SET difficulty=? WHERE id=?');
 const cleanDifficulty = (v) => { const n = parseInt(v, 10); return n >= 1 && n <= 3 ? n : null; };
-const setLinkExtrasStmt = db.prepare('UPDATE scenario_epreuves SET duration_override=?, pick_count=? WHERE id=?');
+const setLinkExtrasStmt = db.prepare('UPDATE scenario_epreuves SET duration_override=?, pick_count=?, vote_group=?, vote_last=? WHERE id=?');
 const cleanPosInt = (v, max) => { const n = parseInt(v, 10); return n > 0 ? Math.min(max, n) : null; };
 const deleteQuestionStmt = db.prepare('DELETE FROM questions WHERE id=?');
 
@@ -486,6 +488,8 @@ function normalizeVoteSettings(raw) {
     duration: toInt(src.duration, 0, 600, 30),
     live: !!src.live,
     autoLaunch: !!src.autoLaunch,
+    stepLaunch: src.stepLaunch === 'auto' ? 'auto' : 'manual', // etapes de vote : ouvertes par l'animateur ou d'elles-memes
+    lastOnly: !!src.lastOnly, // vote libre reserve aux equipes ayant le moins de points
     autopilot: normalizeAutopilot(src.autopilot)
   };
 }
@@ -515,7 +519,7 @@ app.post('/api/scenarios', (req, res) => {
   const id = insertScenarioStmt.run(name, show_menu_on_display === false ? 0 : 1, JSON.stringify(normalizeVoteSettings(vote_settings)), JSON.stringify(fxMod.normalizeRules(fx_rules)), cleanDescription(description)).lastInsertRowid;
   (epreuves || []).forEach((e, i) => {
     const lid = insertScenarioEpreuveStmt.run(id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override)).lastInsertRowid;
-    setLinkExtrasStmt.run(cleanPosInt(e.duration_override, 600), cleanPosInt(e.pick_count, 500), lid);
+    setLinkExtrasStmt.run(cleanPosInt(e.duration_override, 600), cleanPosInt(e.pick_count, 500), cleanPosInt(e.vote_group, 1000), e.vote_last ? 1 : 0, lid);
   });
   res.json({ id });
 });
@@ -530,7 +534,7 @@ app.put('/api/scenarios/:id', (req, res) => {
   deleteScenarioEpreuvesStmt.run(req.params.id);
   (epreuves || []).forEach((e, i) => {
     const lid = insertScenarioEpreuveStmt.run(req.params.id, e.epreuve_id, i, e.response_type_override || null, e.default_points_override || null, overrideJson(e.mode_override)).lastInsertRowid;
-    setLinkExtrasStmt.run(cleanPosInt(e.duration_override, 600), cleanPosInt(e.pick_count, 500), lid);
+    setLinkExtrasStmt.run(cleanPosInt(e.duration_override, 600), cleanPosInt(e.pick_count, 500), cleanPosInt(e.vote_group, 1000), e.vote_last ? 1 : 0, lid);
   });
   res.json({ ok: true });
 });
@@ -1006,6 +1010,8 @@ app.post('/api/scenarios/:id/simulate', (req, res) => {
   const scenario = loadScenarioIntoMemory(Number(req.params.id));
   if (!scenario) return res.status(404).json({ error: 'not found' });
   const b = req.body || {};
+  // Une seule option par etape de vote est jouee.
+  scenario.epreuves = scenario.epreuves.filter((e, i, all) => e.voteGroup === null || all.findIndex((x) => x.voteGroup === e.voteGroup) === i);
   res.json(Object.assign({ scenarioName: scenario.name }, sim.simulateScenario(scenario, { teams: b.teams, runs: b.runs })));
 });
 
@@ -1254,6 +1260,7 @@ let game = {
   epreuveStarted: false, // une epreuve est choisie (question 1 armee) mais pas encore demarree par l'animateur
   showMenuOnDisplay: true, // etat LIVE (bascule a la volee), initialise depuis le scenario au lancement
   playedEpreuveIds: [],  // epreuves du scenario en cours deja lancees au moins une fois
+  skippedIds: [],        // options ecartees lors d'une etape de vote
   mediaPlaying: true,     // intention de lecture audio/video de la question courante, pilotee UNIQUEMENT par le gestionnaire
   mediaSeekSeconds: 0,     // derniere position demandee par le gestionnaire (glissement de la barre de lecture)
   mediaSeekToken: 0,       // incremente a chaque demande de positionnement : permet aux clients de detecter une NOUVELLE demande (vs. rejouer la meme au prochain etat recu)
@@ -1294,7 +1301,14 @@ function launchEpreuve(epreuveId) {
   game.mode = freshModeState();
   clearDecisionTimer();
   game.mediaPlaying = false; // rien ne doit jouer avant le clic explicite sur "Lancer l'epreuve"
-  if (!game.playedEpreuveIds.includes(epreuveId)) game.playedEpreuveIds.push(epreuveId);
+  // L'epreuve n'est plus jamais reproposee (toutes ses entrees) ; les autres options de son etape de vote sont ecartees.
+  const chosen = game.scenario.epreuves[idx];
+  game.scenario.epreuves.forEach((e) => {
+    if (e.epreuveId === chosen.epreuveId) {
+      if (!game.playedEpreuveIds.includes(e.id)) game.playedEpreuveIds.push(e.id);
+    } else if (chosen.voteGroup !== null && e.voteGroup === chosen.voteGroup && !game.skippedIds.includes(e.id)) game.skippedIds.push(e.id);
+  });
+  game.skippedIds = game.skippedIds.filter((id) => !game.playedEpreuveIds.includes(id));
   if (!sessionPlayedEpreuveNames.includes(game.scenario.epreuves[idx].name)) {
     sessionPlayedEpreuveNames.push(game.scenario.epreuves[idx].name);
   }
@@ -1337,6 +1351,40 @@ function voteTally() {
   return tally;
 }
 
+// Prochaine etape non traitee du scenario, dans l'ordre : une epreuve seule, ou les options d'une etape de vote.
+function pendingStep(playable) {
+  if (!game.scenario) return null;
+  const list = game.scenario.epreuves.filter((e) => !playable || playable(e));
+  const done = (e) => game.playedEpreuveIds.includes(e.id) || game.skippedIds.includes(e.id);
+  const first = list.find((e) => !done(e));
+  if (!first) return null;
+  const group = first.voteGroup;
+  return { group, options: group === null ? [first] : list.filter((e) => e.voteGroup === group && !done(e)) };
+}
+// Equipes ayant le moins de points (toutes en cas d'egalite generale).
+function lastTeams() {
+  const min = Math.min(...teams.map((t) => teamScores[t] || 0));
+  return teams.filter((t) => (teamScores[t] || 0) === min);
+}
+function voteVoters() { return vote && vote.voters ? vote.voters.filter((t) => teams.includes(t)) : teams; }
+
+function startStepVote(group, opts) {
+  opts = opts || {};
+  if (!game.scenario) return { ok: false, error: 'Aucun scénario lancé.' };
+  const options = game.scenario.epreuves.filter((e) => e.voteGroup !== null && e.voteGroup === group
+    && !game.playedEpreuveIds.includes(e.id) && (!opts.autopilot || autoPlayable(e)));
+  const settings = game.scenario.vote_settings;
+  return startVote({
+    step: true,
+    epreuveIds: options.map((e) => e.id),
+    duration: opts.autopilot ? (settings.duration || 30) : settings.duration,
+    live: settings.live,
+    autoLaunch: opts.autopilot ? true : settings.autoLaunch,
+    lastOnly: options.some((e) => e.voteLast),
+    hostTie: !opts.autopilot // egalite ou aucun vote : l'animateur tranche (tirage au sort sans animateur)
+  });
+}
+
 function startVote(opts) {
   opts = opts || {};
   if (!game.scenario) return { ok: false, error: 'Aucun scénario lancé.' };
@@ -1346,7 +1394,9 @@ function startVote(opts) {
   const requested = Array.isArray(opts.epreuveIds) ? opts.epreuveIds : null;
   let candidates = requested
     ? all.filter((e) => requested.includes(e.id))
-    : all.filter((e) => !game.playedEpreuveIds.includes(e.id));
+    // Vote libre : les epreuves restantes hors etapes de vote preparees, chacune une seule fois.
+    : all.filter((e, i) => e.voteGroup === null && !game.playedEpreuveIds.includes(e.id) && !game.skippedIds.includes(e.id)
+      && all.findIndex((x) => x.voteGroup === null && x.epreuveId === e.epreuveId) === i);
   const count = parseInt(opts.count, 10) || 0;
   if (count >= 2 && candidates.length > count) candidates = shuffled(candidates).slice(0, count);
   if (candidates.length < 2) return { ok: false, error: 'Il faut au moins 2 épreuves à proposer.' };
@@ -1361,8 +1411,13 @@ function startVote(opts) {
     endsAt: duration > 0 ? now + duration * 1000 : null,
     live: !!opts.live,
     autoLaunch: !!opts.autoLaunch,
+    step: !!opts.step,
+    hostTie: !!opts.hostTie,
+    needsHost: false,
+    voters: opts.lastOnly ? lastTeams() : null, // null = toutes les equipes (y compris celles qui arrivent)
     winnerId: null, tiedIds: [], drawn: false, noVotes: false, launchAt: null
   };
+  if (vote.voters && vote.voters.length === teams.length) vote.voters = null;
   // Le vote prend la main sur le display (QR, classement, message libre).
   qrVisible = false;
   scoreboardVisible = null;
@@ -1371,16 +1426,21 @@ function startVote(opts) {
   return { ok: true };
 }
 
+// Lance l'epreuve gagnante ; en scenario autonome, enchaine sur sa presentation.
+function launchVoteWinner() {
+  if (!vote || vote.status !== 'closed' || vote.winnerId === null) return;
+  const autoVote = autoOn() && game.auto.phase === 'vote';
+  if (launchEpreuve(vote.winnerId) && autoVote) autoOpenGate('intro');
+}
+
 function scheduleVoteAutoLaunch(delayMs) {
   if (voteLaunchTimer) { clearTimeout(voteLaunchTimer); voteLaunchTimer = null; }
   if (!vote || !vote.autoLaunch) { if (vote) vote.launchAt = null; return; }
   vote.launchAt = Date.now() + delayMs;
   voteLaunchTimer = setTimeout(() => {
     voteLaunchTimer = null;
-    if (vote && vote.status === 'closed' && vote.winnerId != null) {
-      launchEpreuve(vote.winnerId);
-      broadcastState();
-    }
+    launchVoteWinner();
+    broadcastState();
   }, delayMs);
 }
 
@@ -1391,6 +1451,13 @@ function closeVote() {
   const max = Math.max(0, ...Object.values(tally));
   let leaders = vote.options.filter((id) => tally[id] === max);
   if (max === 0) { vote.noVotes = true; leaders = vote.options.slice(); } // personne n'a vote : tirage parmi toutes les options
+  if (leaders.length > 1 && vote.hostTie) {
+    vote.needsHost = true;
+    vote.tiedIds = leaders;
+    vote.status = 'closed';
+    vote.endsAt = null;
+    return;
+  }
   vote.drawn = leaders.length > 1;
   vote.tiedIds = vote.drawn ? leaders : [];
   vote.winnerId = leaders[Math.floor(Math.random() * leaders.length)];
@@ -1413,7 +1480,10 @@ function publicVote(includeSecret) {
     live: vote.live,
     autoLaunch: vote.autoLaunch,
     votedTeams: Object.keys(vote.votes),
-    totalTeams: teams.length,
+    totalTeams: voteVoters().length,
+    voters: vote.voters ? voteVoters() : null, // vote reserve aux derniers
+    step: vote.step,
+    needsHost: vote.needsHost,
     tally: reveal ? voteTally() : null,
     votes: reveal ? vote.votes : null,
     winnerId: vote.winnerId,
@@ -1427,9 +1497,14 @@ function publicVote(includeSecret) {
 // Proposition automatique apres une epreuve, selon les reglages du scenario.
 function maybeAutoVote() {
   const settings = game.scenario && game.scenario.vote_settings;
-  if (!settings || !settings.auto || teams.length === 0) return;
-  if (game.playedEpreuveIds.length === 0) return;
-  startVote({ count: settings.count, duration: settings.duration, live: settings.live, autoLaunch: settings.autoLaunch });
+  if (!settings || game.scenario.autopilot || teams.length === 0) return;
+  const next = pendingStep();
+  if (next && next.options.length > 1) { // etape de vote preparee : elle passe avant le vote libre
+    if (settings.stepLaunch === 'auto') startStepVote(next.group);
+    return;
+  }
+  if (!settings.auto || game.playedEpreuveIds.length === 0) return;
+  startVote({ count: settings.count, duration: settings.duration, live: settings.live, autoLaunch: settings.autoLaunch, lastOnly: settings.lastOnly });
 }
 
 // Pioche : ne garde que N questions tirees au hasard (l'ordre d'origine est conserve entre elles).
@@ -1450,8 +1525,14 @@ function loadScenarioIntoMemory(scenarioId) {
   const links = listScenarioEpreuvesStmt.all(scenarioId);
   const voteSettings = normalizeVoteSettings(scenario.vote_settings);
   const ap = voteSettings.autopilot.enabled ? voteSettings.autopilot : null;
+  // Une meme epreuve peut figurer plusieurs fois (options d'un vote avec d'autres modes) : chaque entree a son
+  // propre identifiant (celui de l'epreuve pour la premiere), « epreuveId » designe l'epreuve.
+  const seen = {};
   const epreuves = links.map((link) => ({
-    id: link.epreuve_id,
+    id: link.epreuve_id + 1000000 * ((seen[link.epreuve_id] = (seen[link.epreuve_id] || 0) + 1) - 1),
+    epreuveId: link.epreuve_id,
+    voteGroup: link.vote_group || null,
+    voteLast: !!link.vote_last,
     name: link.epreuve_name,
     response_type: link.response_type_override || link.epreuve_response_type,
     default_points: link.default_points_override || link.epreuve_default_points,
@@ -1466,6 +1547,9 @@ function loadScenarioIntoMemory(scenarioId) {
   if (ap) voteSettings.auto = false; // pas de vote automatique : le deroule suit l'ordre du scenario
   return { id: scenario.id, name: scenario.name, description: scenario.description || null, show_menu_on_display: !!scenario.show_menu_on_display, vote_settings: voteSettings, autopilot: ap, fx: fxMod.normalizeRules(scenario.fx_rules), epreuves };
 }
+
+function stepKey(e) { return e.voteGroup === null ? 'e' + e.id : 'v' + e.voteGroup; }
+function stepKeys() { return [...new Set(game.scenario.epreuves.map(stepKey))]; }
 
 function currentQuestionInfo() {
   if (!game.scenario || game.menuVisible) return null;
@@ -1484,7 +1568,9 @@ function currentQuestionInfo() {
     modeSettings: epreuve.mode_settings,
     epreuveIndex: game.epreuveIndex,
     questionIndex: game.questionIndex,
-    totalEpreuves: game.scenario.epreuves.length,
+    // Numero d'etape affiche : un vote et ses options ne comptent que pour une.
+    stepNumber: stepKeys().indexOf(stepKey(epreuve)) + 1,
+    totalEpreuves: stepKeys().length,
     totalQuestionsInEpreuve: epreuve.questions.length,
     question
   };
@@ -1949,12 +2035,21 @@ function autoGateDone() {
     startEpreuveNow();
   }
 }
-// Prochaine epreuve non jouee, dans l'ordre du scenario ; seules les epreuves QCM sont jouables sans animateur.
+// Seules les epreuves QCM sont jouables sans animateur.
+function autoPlayable(e) { return e.response_type === 'qcm' && e.questions.length > 0; }
+// Prochaine etape du scenario : epreuve lancee directement, ou vote entre ses options.
 function autoNextEpreuve() {
-  const eps = game.scenario.epreuves;
-  const next = eps.find((e) => !game.playedEpreuveIds.includes(e.id) && e.response_type === 'qcm' && e.questions.length > 0);
-  if (!next) { autoFinish(); return; }
-  launchEpreuve(next.id);
+  const step = pendingStep(autoPlayable);
+  if (!step) { autoFinish(); return; }
+  if (step.options.length > 1 && startStepVote(step.group, { autopilot: true }).ok) {
+    game.auto.phase = 'vote';
+    game.auto.ready = {};
+    game.auto.readyAll = false;
+    game.auto.endsAt = null;
+    game.auto.nextAt = null;
+    return;
+  }
+  launchEpreuve(step.options[0].id);
   autoOpenGate('intro');
 }
 function autoFinish() {
@@ -2202,7 +2297,7 @@ function fireFx(event, ctx) {
   const settings = game.scenario && game.scenario.fx;
   if (!settings || !settings.enabled || !fxThrottle(event)) return;
   const epreuve = game.scenario.epreuves[game.epreuveIndex];
-  const rules = fxMod.matchRules(settings, event, epreuve ? epreuve.id : null);
+  const rules = fxMod.matchRules(settings, event, epreuve ? epreuve.epreuveId : null);
   if (!rules.length) return;
   const lib = fxLibraryMap();
   rules.forEach((r) => {
@@ -2253,8 +2348,12 @@ function currentState(includeSecret, forDisplay) {
       auto: autoPublic(),
       menuVisible: game.menuVisible,
       epreuveStarted: game.epreuveStarted,
-      epreuves: game.scenario ? game.scenario.epreuves.map((e) => ({
+      epreuves: game.scenario ? game.scenario.epreuves.map((e, i, all) => ({
         id: e.id,
+        voteGroup: e.voteGroup,
+        voteLast: e.voteLast,
+        tags: gm.modeTags(e.mode_settings, all.some((x) => x !== e && x.epreuveId === e.epreuveId)),
+        hint: gm.modeHint(e.mode_settings),
         name: e.name,
         category: e.category,
         description: e.description || null,
@@ -2263,6 +2362,8 @@ function currentState(includeSecret, forDisplay) {
         questionCount: e.questions.length
       })) : [],
       playedEpreuveIds: game.playedEpreuveIds,
+      skippedEpreuveIds: game.skippedIds,
+      pendingVoteGroup: (() => { const n = pendingStep(); return n && n.options.length > 1 ? n.group : null; })(),
       mediaPlaying: game.mediaPlaying,
       mediaSeekSeconds: game.mediaSeekSeconds,
       mediaSeekToken: game.mediaSeekToken,
@@ -2696,6 +2797,7 @@ io.on('connection', (socket) => {
     game.epreuveIndex = 0;
     game.questionIndex = 0;
     game.playedEpreuveIds = [];
+    game.skippedIds = [];
     game.q = null;
     game.mode = freshModeState();
     game.jokersUsedScenario = {};
@@ -2709,6 +2811,7 @@ io.on('connection', (socket) => {
     clearAutoTimer();
     game.auto = null;
     if (loaded.autopilot) { game.showMenuOnDisplay = false; autoStart(); } // pas de menu a l'ecran : le serveur choisit les epreuves
+    else maybeAutoVote(); // premiere etape = vote a lancement automatique
     broadcastState();
   });
 
@@ -2746,6 +2849,7 @@ io.on('connection', (socket) => {
     game.epreuveIndex = 0;
     game.questionIndex = 0;
     game.playedEpreuveIds = [];
+    game.skippedIds = [];
     broadcastState();
     reply({ ok: true, archived });
   });
@@ -2779,21 +2883,31 @@ io.on('connection', (socket) => {
     if (result.ok) broadcastState();
     if (typeof ack === 'function') ack(result);
   });
+  socket.on('start-step-vote', ({ group } = {}, ack) => {
+    const result = startStepVote(group);
+    if (result.ok) broadcastState();
+    if (typeof ack === 'function') ack(result);
+  });
   socket.on('cast-vote', ({ team, epreuveId } = {}, ack) => {
-    const ok = !!vote && vote.status === 'open' && typeof team === 'string' && teams.includes(team) && vote.options.includes(epreuveId);
+    const ok = !!vote && vote.status === 'open' && typeof team === 'string' && voteVoters().includes(team) && vote.options.includes(epreuveId);
     if (ok) {
       vote.votes[team] = epreuveId;
-      if (teams.every((t) => vote.votes[t] !== undefined)) closeVote(); // tout le monde a vote
+      if (voteVoters().every((t) => vote.votes[t] !== undefined)) closeVote(); // tous les votants ont vote
       broadcastState();
     }
     if (typeof ack === 'function') ack({ ok });
   });
   socket.on('end-vote', () => { closeVote(); broadcastState(); });
-  socket.on('cancel-vote', () => { clearVote(); broadcastState(); });
+  socket.on('cancel-vote', () => {
+    if (autoOn() && game.auto.phase === 'vote') closeVote(); // sans animateur, un vote annule ne doit pas bloquer
+    else clearVote();
+    broadcastState();
+  });
   // L'animateur tranche (egalite, ou simple envie de changer d'avis) apres cloture.
   socket.on('set-vote-winner', (epreuveId) => {
     if (!vote || vote.status !== 'closed' || !vote.options.includes(epreuveId)) return;
     vote.winnerId = epreuveId;
+    vote.needsHost = false;
     vote.drawn = false;
     vote.tiedIds = [];
     scheduleVoteAutoLaunch(5000);
@@ -2836,7 +2950,9 @@ io.on('connection', (socket) => {
   socket.on('auto-skip', () => { // passe l'etape en cours (fin de l'attente, question suivante, epreuve suivante)
     if (!autoOn()) return;
     const a = game.auto;
-    if (autoPending) {
+    if (a.phase === 'vote') {
+      if (vote && vote.status === 'open') closeVote(); else launchVoteWinner();
+    } else if (autoPending) {
       const { fn, field } = autoPending;
       if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
       autoPending = null;
@@ -2853,6 +2969,7 @@ io.on('connection', (socket) => {
   socket.on('auto-stop', () => { // l'animateur reprend la main : le scenario continue en mode manuel
     if (!game.auto) return;
     clearAutoTimer();
+    if (game.auto.phase === 'vote') clearVote();
     game.auto = null;
     broadcastState();
   });

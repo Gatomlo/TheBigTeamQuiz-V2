@@ -4,8 +4,8 @@
   "commit": "b0354e0a3be49dec6d6f09b4d44241e4eae477cb",
   "checked_at": "2026-12-20",
   "files": {
-    "server/transfer.js": "94ec67862a141a93920b5b6413bd5fabaca81a02af5fd22ab957bbb1c63f665f",
-    "server/gamemodes.js": "ba48d7852589abe9df6d4916a5e83b8b1b230974b14e12a4051591ed519d888b",
+    "server/transfer.js": "5d6abe7d8a90dbce1a2d3b9125f5745574f1eb0d1e5e9ad4794a666771b6ef1d",
+    "server/gamemodes.js": "10d0ad8a167eba84f42dc683ef2b238235cb9f41d2fe1c94df1c4489241c6303",
     "server/fx.js": "def7c5a422d07456c2aebd79529b112436fd299956de4336e42e833f5d0269ff"
   }
 }

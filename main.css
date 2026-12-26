@@ -1825,6 +1825,12 @@ body.mode-control .questionEmbedHost.isVideo{left:auto;right:16px;top:auto;botto
 #atelierModal .atStep{ grid-template-columns:34px 22px minmax(0,1fr) auto auto auto auto; }
 #atelierModal .atActs{ display:flex; gap:2px; }
 @media (max-width:760px){ #atelierModal .atStep{ grid-template-columns:30px minmax(0,1fr) auto; } #atelierModal .atStep .atGrip, #atelierModal .atStepPts{ display:none; } }
+#atelierModal .atGroupHead{ list-style:none; display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:6px; padding:8px 12px; border:1px solid var(--teal); border-radius:10px 10px 0 0; font-size:13px; }
+#atelierModal .atGroupHead .atActs{ margin-left:auto; }
+#atelierModal .atGroupHead .atActs button{ width:auto; padding:0 8px; }
+#atelierModal .atGroupLast{ display:flex; align-items:center; gap:6px; margin:0; }
+#atelierModal .atStep.atOption{ margin-left:17px; border-left:3px solid var(--teal); }
+#atelierModal .atGroupTarget{ font-weight:600; color:var(--good); }
 #atelierModal .atVoteLink{ display:flex; align-items:center; margin:0 0 0 17px; padding:6px 0 6px 20px; border-left:2px dashed var(--teal); color:var(--good); font-size:12px; font-weight:600; }
 #atelierModal .atVoteLink.atOff{ border-left-color:var(--line); color:var(--muted); }
 #atelierModal .atSum{ display:grid; grid-template-columns:repeat(3,1fr); gap:8px; padding:14px; }
@@ -2159,3 +2165,13 @@ body.mode-display #slidePanel{ padding-top:0; padding-bottom:0; }
 body.mode-display #currentQuestionPanel{ margin-top:0; margin-bottom:0; }
 body.mode-display .answerRevealBox{ margin:0; padding:8px 14px; }
 body.mode-display .answerRevealText{ font-size:clamp(20px, 4.5vh, 40px); }
+
+/* ---- Etapes de vote ---- */
+.voteTag{ display:inline-block; font-size:.72em; font-weight:700; border-radius:99px; padding:.1em .7em; background:#FF934F; color:#2A1D15; vertical-align:middle; }
+.voteCardTags{ display:flex; flex-wrap:wrap; justify-content:center; gap:6px; font-size:1.2rem; }
+.displayVoteWho{ display:inline-block; background:#FF934F; color:#2A1D15; font-weight:800; border-radius:99px; padding:8px 24px; font-size:clamp(1.1rem, 2.4vw, 2rem); }
+body.mode-control .epGroup{ display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 10px 2px; font-size:12px; font-weight:700; color:#F1E4C8; }
+body.mode-control .epGroup button{ border:1px solid rgba(241,228,200,.4); background:none; color:inherit; border-radius:8px; padding:1px 8px; font-size:12px; }
+body.mode-control .ep.epOption{ margin-left:12px; width:calc(100% - 12px); }
+body.mode-control .ep.epSkipped{ opacity:.45; }
+body.mode-control .epname small{ display:block; font-size:11px; opacity:.75; }

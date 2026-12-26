@@ -553,6 +553,7 @@ autoReadyButton.addEventListener('click', () => {
   if (navigator.vibrate) navigator.vibrate(60);
 });
 
+const VOTE_ICONS = { cinema: '🎬', musique: '🎵', culture_g: '🧠', culture_e: '🌍' };
 function renderVoteBlock() {
   const vote = latestState.vote;
   if (!vote) {
@@ -569,11 +570,23 @@ function renderVoteBlock() {
     lastVoteKey = key;
     voteOptionsList.innerHTML = '';
     vote.options.forEach((id) => {
+      const ep = epreuves.find((e) => e.id === id) || { name: '?', tags: [] };
+      const row = document.createElement('div');
+      row.className = 'voteRow';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'voteOptionButton';
       btn.dataset.id = String(id);
-      btn.textContent = nameOf(id);
+      const name = document.createElement('span');
+      name.className = 'voteName';
+      name.textContent = (VOTE_ICONS[String(ep.category || '').toLowerCase()] || '🎬') + ' ' + ep.name;
+      btn.appendChild(name);
+      (ep.tags || []).forEach((t) => {
+        const tag = document.createElement('span');
+        tag.className = 'voteTag';
+        tag.textContent = t;
+        btn.appendChild(tag);
+      });
       btn.addEventListener('click', () => {
         const current = latestState.vote;
         if (!current || current.status !== 'open') return;
@@ -584,14 +597,34 @@ function renderVoteBlock() {
           }
         });
       });
-      voteOptionsList.appendChild(btn);
+      row.appendChild(btn);
+      if (ep.hint) { // regle du mode a la demande (jamais le descriptif)
+        const info = document.createElement('button');
+        info.type = 'button';
+        info.className = 'voteInfoButton';
+        info.textContent = 'ⓘ';
+        info.setAttribute('aria-label', 'Règle du mode');
+        info.setAttribute('aria-expanded', 'false');
+        const hint = document.createElement('p');
+        hint.className = 'voteHint';
+        hint.textContent = ep.hint;
+        hint.hidden = true;
+        info.addEventListener('click', () => { hint.hidden = !hint.hidden; info.setAttribute('aria-expanded', String(!hint.hidden)); });
+        row.appendChild(info);
+        row.appendChild(hint);
+      }
+      voteOptionsList.appendChild(row);
     });
   }
   const serverChoice = vote.votes && vote.votes[myTeam] !== undefined ? vote.votes[myTeam] : null;
   const localChoice = myVoteChoice && myVoteChoice.startedAt === vote.startedAt ? myVoteChoice.id : null;
   const choice = serverChoice !== null ? serverChoice : localChoice;
   const iVoted = vote.votedTeams.includes(myTeam);
-  Array.from(voteOptionsList.children).forEach((btn) => {
+  // Vote reserve aux derniers : les autres equipes voient seulement qui choisit.
+  const excluded = !!(vote.voters && !vote.voters.includes(myTeam));
+  const chooser = vote.voters ? vote.voters.join(', ') + (vote.voters.length > 1 ? ' choisissent' : ' choisit') : '';
+  voteOptionsList.hidden = excluded && open;
+  Array.from(voteOptionsList.querySelectorAll('.voteOptionButton')).forEach((btn) => {
     const id = vote.options.find((o) => String(o) === btn.dataset.id);
     btn.disabled = !open;
     btn.classList.toggle('selected', open && choice === id);
@@ -599,17 +632,19 @@ function renderVoteBlock() {
     btn.classList.toggle('loser', !open && vote.winnerId !== id);
   });
   voteBlock.hidden = false;
-  voteLead.textContent = open ? 'Votez pour la prochaine épreuve !' : 'Prochaine épreuve :';
+  voteLead.textContent = !open ? (vote.needsHost ? "L'animateur choisit" : 'Prochaine épreuve :') : (excluded ? '⏳ ' + chooser : 'Votez pour la prochaine épreuve !');
   if (open && vote.endsAt) {
     voteTimer.textContent = Math.max(0, Math.ceil((vote.endsAt - Date.now()) / 1000)) + ' s';
   } else {
     voteTimer.textContent = '';
   }
-  if (open) {
+  if (open && excluded) {
+    voteStatus.textContent = "Le vote est réservé aux équipes qui ont le moins de points.";
+  } else if (open) {
     voteStatus.textContent = (iVoted ? 'Vote enregistré ✔ Vous pouvez encore le changer. ' : 'Touchez une épreuve pour voter. ') +
       '(' + vote.votedTeams.length + '/' + vote.totalTeams + ' équipes ont voté)';
   } else {
-    voteStatus.textContent = vote.noVotes ? "Personne n'a voté : tirée au sort !" : (vote.drawn ? 'Égalité : tirée au sort !' : 'Le vote est terminé.');
+    voteStatus.textContent = vote.needsHost ? (vote.noVotes ? "Personne n'a voté." : 'Égalité !') : vote.noVotes ? "Personne n'a voté : tirée au sort !" : (vote.drawn ? 'Égalité : tirée au sort !' : 'Le vote est terminé.');
   }
   return true;
 }

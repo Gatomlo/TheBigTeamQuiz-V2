@@ -191,6 +191,9 @@ def validate(path):
             if auto_on:
                 if eff_type != 'qcm': r.err(lw, 'scénario autonome (autopilot) : seules les épreuves QCM sont jouables sans animateur')
                 if not str(names[l['name']].get('description') or '').strip(): r.warn(lw, 'scénario autonome : pas de description d\'épreuve (c\'est l\'explication affichée aux joueurs)')
+            g = l.get('vote_group')
+            if g is not None and (not isint(g) or not 1 <= g <= 1000): r.err(lw, 'vote_group : entier de 1 à 1000 (ou null)')
+            elif g is not None and sum(1 for x in links if isinstance(x, dict) and x.get('vote_group') == g) < 2: r.warn(lw, 'étape de vote avec une seule option')
             for key, mx in (('duration_override', 600), ('pick_count', 500)):
                 if l.get(key) is not None and (not isint(l[key]) or not 1 <= l[key] <= mx): r.err(lw, f'{key} : entier de 1 à {mx} (ou null)')
             pc = l.get('pick_count')

@@ -174,7 +174,31 @@ function computeGain(s, ctx) {
   return { points, base, joker, chain, catchup };
 }
 
-module.exports = {
+// Etiquettes courtes et regle en une phrase, affichees aux equipes au moment d'un vote.
+const TAG_LABELS = { classic: 'Classique', allfriends: 'Tous copains', timecounts: 'Le temps compte', bestwins: 'Que le meilleur gagne', ranking: 'Classement', suddendeath: 'Mort subite' };
+const MODIFIER_TAGS = { joker: '🃏 Joker', bet: '🎲 Pari', elimination: '❤ Élimination', chain: '🔥 Chaîne', catchup: '⬆ Rattrapage' };
+function modeTags(s, forceLabel) {
+  const mods = Object.keys(MODIFIER_TAGS).filter((k) => s[k] && s[k].enabled).map((k) => MODIFIER_TAGS[k]);
+  return (s.mode !== 'classic' || forceLabel ? [TAG_LABELS[s.mode] || s.mode] : []).concat(mods);
+}
+function modeHint(s) {
+  const out = [{
+    classic: 'Chaque bonne réponse rapporte les points de la question.',
+    allfriends: 'Toutes les équipes qui répondent juste marquent.',
+    timecounts: 'Plus vous répondez vite, plus vous marquez.',
+    bestwins: 'Seule la première bonne réponse marque.',
+    ranking: 'Les plus rapides à répondre juste marquent le plus.',
+    suddendeath: 'La main reste à l\'équipe tant qu\'elle répond juste.'
+  }[s.mode] || ''];
+  if (s.joker && s.joker.enabled) out.push('Un joker multiplie vos points.');
+  if (s.bet && s.bet.enabled) out.push('Vous misez vos points avant la question.');
+  if (s.elimination && s.elimination.enabled) out.push('Chaque erreur coûte une vie.');
+  if (s.chain && s.chain.enabled) out.push('Les bonnes réponses d\'affilée rapportent plus.');
+  if (s.catchup && s.catchup.enabled) out.push('Les équipes en retard ont un bonus.');
+  return out.join(' ').trim();
+}
+
+module.exports = { modeTags, modeHint,
   MODES, MODES_BY_TYPE, normalizeModeSettings, mergeModeSettings, sanitizeOverride, usesAuto, needsAnnounce,
   basePoints, chainMultiplier, catchupMultiplier, clampBet, computeGain
 };

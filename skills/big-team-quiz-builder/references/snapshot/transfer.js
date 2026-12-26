@@ -90,7 +90,8 @@ function create(deps) {
         name: s.name, description: s.description || null, show_menu_on_display: !!s.show_menu_on_display, vote_settings: normalizeVoteSettings(s.vote_settings), fx_rules: scenarioFx[s.id],
         epreuves: linkRows[s.id].map((l) => ({
           name: l.epreuve_name, response_type_override: l.response_type_override, default_points_override: l.default_points_override,
-          mode_override: gm.sanitizeOverride(l.mode_override), duration_override: l.duration_override || null, pick_count: l.pick_count || null
+          mode_override: gm.sanitizeOverride(l.mode_override), duration_override: l.duration_override || null, pick_count: l.pick_count || null,
+          vote_group: l.vote_group || null, vote_last: !!l.vote_last
         }))
       }))
     };
@@ -260,7 +261,9 @@ function create(deps) {
             const lid = insLink.run(sid, id, i, TYPES.includes(l.response_type_override) ? l.response_type_override : null,
               parseInt(l.default_points_override, 10) || null, ov ? JSON.stringify(ov) : null).lastInsertRowid;
             const dur = parseInt(l.duration_override, 10), pick = parseInt(l.pick_count, 10);
-            db.prepare('UPDATE scenario_epreuves SET duration_override=?, pick_count=? WHERE id=?').run(dur > 0 ? Math.min(dur, 600) : null, pick > 0 ? Math.min(pick, 500) : null, lid);
+            const group = parseInt(l.vote_group, 10);
+            db.prepare('UPDATE scenario_epreuves SET duration_override=?, pick_count=?, vote_group=?, vote_last=? WHERE id=?')
+              .run(dur > 0 ? Math.min(dur, 600) : null, pick > 0 ? Math.min(pick, 500) : null, group > 0 ? Math.min(group, 1000) : null, l.vote_last ? 1 : 0, lid);
           });
         }
         (replacing ? report.scenarios.replaced : report.scenarios.created).push(finalName);
