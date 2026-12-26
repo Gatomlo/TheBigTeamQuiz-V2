@@ -1046,6 +1046,8 @@ let teamScores = {};
 let phoneMusicEnabled = true;  // fonction musique-sur-telephones activee (interrupteur du menu gestionnaire)
 let phoneMuteAll = false;      // musique coupee sur tous les telephones (pilote par le gestionnaire)
 let phoneMutedTeams = new Set(); // ... ou seulement pour certaines equipes
+// Projecteur : colonne des equipes triee par score (option du gestionnaire, conservee d'un demarrage a l'autre).
+let displaySortByScore = !!db.prepare("SELECT 1 FROM settings WHERE key = 'display_sort_by_score' AND value = '1'").get();
 let teamSounds = {};
 let sessionStartedAt = null;
 let sessionPlayedEpreuveNames = []; // noms des epreuves jouees depuis le debut de la session (historique des parties)
@@ -2224,6 +2226,7 @@ function currentState(includeSecret, forDisplay) {
     displayConnected: displayClientCount > 0,
     phoneClientCount,
     rehearsalMode,
+    displaySortByScore,
     phoneMusicEnabled,
     phoneMuteAll,
     phoneMutedTeams: Array.from(phoneMutedTeams),
@@ -2830,6 +2833,13 @@ io.on('connection', (socket) => {
   });
 
   // Gestionnaire : active/desactive toute la fonction musique sur les telephones.
+  socket.on('set-display-sort', (sorted) => {
+    displaySortByScore = !!sorted;
+    db.prepare("INSERT INTO settings (key, value) VALUES ('display_sort_by_score', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .run(displaySortByScore ? '1' : '0');
+    broadcastState();
+  });
+
   socket.on('set-phone-music-enabled', (enabled) => {
     if (typeof enabled !== 'boolean') return;
     phoneMusicEnabled = enabled;

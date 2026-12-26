@@ -2127,13 +2127,26 @@ body.mode-control #displayAutoOverlay{ display: none !important; }
 
 /* ---- Projecteur : tout tient sur un ecran (bandeau des equipes + question + image) ---- */
 body.mode-display #modePanel, body.mode-display #questionBuzzStatus{ display:none !important; }
-body.mode-display .displayTeamScores{ max-width:calc(100vw - 280px); }
-body.mode-display .displayTeamScores.manyTeams{ gap:6px; padding:6px 10px; }
-body.mode-display .displayTeamScores.manyTeams .displayTeamChip{ font-size:1em; padding:3px 9px; }
-body.mode-display .displayTeamChip.chipAnswered{ background:rgba(255,147,79,.55); }
+/* Equipes en colonne a droite ; --teamColW est la place qu'elle reserve a la scene. */
+body.mode-display{ --teamColW:0px; }
+body.mode-display.hasTeamCol{ --teamColW:clamp(230px, 22vw, 420px); }
+body.mode-display .displayBanner{ left:auto; bottom:0; width:var(--teamColW); align-items:stretch; background:#2A1D15; box-shadow:-8px 0 30px rgba(0,0,0,.25); }
+body.mode-display:not(.hasTeamCol) .displayBanner{ background:none; box-shadow:none; }
+body.mode-display .displayTeamScores{ flex-direction:column; flex-wrap:nowrap; justify-content:flex-start; gap:.5vh; height:100%; max-width:none; border-radius:0; background:none; padding:1.5vh .8vw; overflow:hidden; font-size:min(2.4vh, calc(32vh / var(--teams, 1))); }
+body.mode-display:not(.hasTeamCol) .displayTeamScores{ display:none; }
+.teamColTitle{ font-family:'Amatic SC', cursive; font-weight:700; color:#F1E4C8; font-size:clamp(26px, 5vh, 52px); line-height:1; text-align:center; margin-bottom:.6vh; }
+body.mode-display .displayTeamChip{ display:flex; align-items:center; gap:.5em; font-size:1em; line-height:1.3; padding:.42em .7em; border-radius:.55em; background:rgba(255,255,255,.1); }
+body.mode-display .chipName{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+body.mode-display .chipExtra{ font-size:.85em; }
+body.mode-display .chipScore{ font-size:1.15em; min-width:2em; text-align:right; }
+body.mode-display .displayTeamChip.chipAnswered{ background:rgba(255,147,79,.6); }
 body.mode-display .displayTeamChip.chipCorrect{ background:#2e7d32; }
 body.mode-display .displayTeamChip.chipWrong{ background:#c62828; }
-body.mode-display #currentQuestionPanel{ padding-top:calc(var(--bannerH, 70px) + 12px); }
+body.mode-display .displayBuzzStatus{ position:fixed; bottom:3vh; left:calc((100vw - var(--teamColW)) / 2); transform:translateX(-50%); white-space:nowrap; z-index:2001; }
+body.mode-display .displayBanner .displayCountdown{ right:calc(var(--teamColW) + 20px); }
+body.mode-display .questionEmbedHost.isVideo{ left:calc((100vw - var(--teamColW)) / 2); width:min(calc((100vw - var(--teamColW)) * .94), 124vh); height:min(calc((100vw - var(--teamColW)) * .529), 69.7vh); }
+body.mode-display #currentQuestionPanel{ padding:24px calc(var(--teamColW) + 24px) 12px 24px; }
+body.mode-display .questionMeta, body.mode-display .questionText{ padding-left:110px; padding-right:110px; }
 body.mode-display #currentQuestionPanel:has(#questionContent:not([hidden])){ height:100vh; min-height:0; display:flex; flex-direction:column; }
 body.mode-display #questionContent:not([hidden]){ flex:1; min-height:0; display:flex; flex-direction:column; }
 body.mode-display #questionContent>*{ flex-shrink:0; }
@@ -2143,6 +2156,6 @@ body.mode-display #questionImages img{ min-width:0; max-width:100%; max-height:1
 body.mode-display #questionVideo:not([hidden]){ flex:1 1 0; min-height:0; width:100%; }
 body.mode-display .mainContainer{ margin-top:0; }
 body.mode-display #slidePanel{ padding-top:0; padding-bottom:0; }
-body.mode-display #currentQuestionPanel{ margin-top:0; margin-bottom:0; padding-bottom:12px; }
+body.mode-display #currentQuestionPanel{ margin-top:0; margin-bottom:0; }
 body.mode-display .answerRevealBox{ margin:0; padding:8px 14px; }
 body.mode-display .answerRevealText{ font-size:clamp(20px, 4.5vh, 40px); }

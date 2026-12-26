@@ -462,8 +462,16 @@ var lastDisplayedTeamScores = {};
 function renderDisplayBanner(state){
   if(APP_MODE !== 'display') return;
   var $scores = $('#displayTeamScores');
-  $scores.html('');
-  state.teams.forEach(function(name){
+  $scores.html(state.teams.length ? '<div class="teamColTitle">Équipes</div>' : '');
+  // Colonne des equipes a droite : la scene laisse la place, et les lignes retrecissent quand il y a beaucoup d'equipes.
+  $('body').toggleClass('hasTeamCol', state.teams.length > 0);
+  $scores.css('--teams', state.teams.length || 1);
+  var order = state.teams.slice();
+  if(state.displaySortByScore){
+    var scores = state.teamScores || {}; // vide quand les scores sont masques : l'ordre d'inscription est garde
+    order.sort(function(a, b){ return (scores[b] || 0) - (scores[a] || 0); });
+  }
+  order.forEach(function(name){
     var score = (state.teamScores && state.teamScores[name]) || 0;
     // Meme reconstruction complete de la liste a chaque appel (250ms) : ne
     // rejouer l'animation que si le score de CETTE equipe vient de changer,
@@ -471,9 +479,8 @@ function renderDisplayBanner(state){
     var justChanged = lastDisplayedTeamScores[name] !== undefined && lastDisplayedTeamScores[name] !== score;
     lastDisplayedTeamScores[name] = score;
     var status = chipStatus(state, name);
-    $scores.append('<span class="displayTeamChip ' + status.cls + (justChanged && !state.scoresHidden ? ' scoreBump' : '') + '">'+escapeHtml(name)+' : '+(state.scoresHidden ? '🔒' : score)+modeChipExtras(state, name)+status.mark+'</span>');
+    $scores.append('<span class="displayTeamChip ' + status.cls + (justChanged && !state.scoresHidden ? ' scoreBump' : '') + '"><span class="chipName">'+escapeHtml(name)+'</span><span class="chipExtra">'+modeChipExtras(state, name)+status.mark+'</span><b class="chipScore">'+(state.scoresHidden ? '🔒' : score)+'</b></span>');
   });
-  $scores.toggleClass('manyTeams', state.teams.length > 8);
   // Le compte a rebours du temps de reponse (quand une equipe a la parole) est
   // integre directement dans cette notification plutot que dans un cercle a
   // part, pour que ce soit sans ambiguite "le temps qu'il reste a CETTE equipe".
@@ -489,8 +496,6 @@ function renderDisplayBanner(state){
     $status.hide();
   }
   renderDisplayCountdown(state);
-  // La question commence sous le bandeau, quelle que soit sa hauteur (nombre d'equipes).
-  document.documentElement.style.setProperty('--bannerH', $('#displayBanner').outerHeight() + 'px');
 }
 // Etat d'une equipe affiche dans sa pastille du projecteur : a repondu / juste / faux (jamais la reponse elle-meme).
 function chipStatus(state, name){
@@ -1701,7 +1706,9 @@ function loadBuzzClient(){
   buzzSocket.on('connect_error', function(err){
     console.warn('Serveur de buzz injoignable : '+BUZZ_SERVER_URL, err.message);
   });
+  $('#displaySortCheckbox').on('change', function(){ buzzSocket.emit('set-display-sort', $(this).is(':checked')); });
   buzzSocket.on('state', function(state){
+    $('#displaySortCheckbox').prop('checked', !!state.displaySortByScore);
     handleBuzzState(toLocalClock(state));
   });
   buzzSocket.on('fx', onFxEvent);
