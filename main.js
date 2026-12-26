@@ -459,6 +459,7 @@ function toLocalClock(state){
   shift(state.displayMessage, ['countdownEndsAt']);
   shift(game.auto, ['endsAt', 'nextAt']);
   shift(game.current && game.current.mode, ['decisionEndsAt', 'revealAt']);
+  shift(game.current, ['answerEndsAt']);
   return state;
 }
 
@@ -545,6 +546,12 @@ function chipStatus(state, name){
 // "X a la parole" (voir renderDisplayBanner) plutot qu'ici.
 // Rafraichi chaque seconde independamment des broadcasts serveur (voir le
 // setInterval plus bas) pour un decompte fluide.
+// Temps restant d'un QCM chronometre (null s'il n'y en a pas).
+function qcmSecondsLeft(state){
+  var game = state.game;
+  if(!game || !game.current || !game.epreuveStarted || game.menuVisible || !game.current.answerEndsAt) return null;
+  return Math.max(0, Math.ceil((game.current.answerEndsAt - Date.now())/1000));
+}
 function renderDisplayCountdown(state){
   if(APP_MODE !== 'display') return;
   var $countdown = $('#displayCountdown');
@@ -565,6 +572,10 @@ function renderDisplayCountdown(state){
   } else if(state.round.activeTeam){
     $countdown.hide();
     $barWrap.prop('hidden', true);
+  } else if(qcmSecondsLeft(state) !== null){
+    var qcmLeft = qcmSecondsLeft(state);
+    $countdown.text(qcmLeft).toggleClass('urgent', qcmLeft <= 3).css('display', 'flex');
+    updateBar(qcmLeft);
   } else if(state.round.reflectionEndsAt){
     var secondsLeft = Math.max(0, Math.ceil((state.round.reflectionEndsAt - Date.now())/1000));
     $countdown.text(secondsLeft).toggleClass('urgent', secondsLeft <= 3).css('display', 'flex');
@@ -1328,6 +1339,12 @@ function renderControlTimer(state){
       num = '–';
       label = 'Buzz fermé — lancez le buzz';
     }
+  } else if(qcmSecondsLeft(state) !== null){
+    var left2 = qcmSecondsLeft(state);
+    num = left2 + ' s';
+    fraction = game.current.timerSeconds ? Math.min(1, left2 / game.current.timerSeconds) : 0;
+    low = left2 <= 3;
+    label = 'temps pour répondre';
   } else if(game && game.current){
     label = 'Cette question ne se joue pas au buzzer';
   }

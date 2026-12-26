@@ -1089,6 +1089,8 @@ let config = {
   maxAnswerSeconds: 0,                   // 0 = desactive ; temps de reflexion max avant deblocage automatique
   buzzVolume: 1                          // 0 a 1 : gain du son de buzz synthetise (cote telephone, voir buzz.js)
 };
+// Reglages du buzzer conserves d'un demarrage a l'autre.
+try { const row = getSettingStmt.get('buzz_config'); if (row) Object.assign(config, JSON.parse(row.value)); } catch (e) { /* valeurs par defaut */ }
 
 // Une fois le podium de 3 epuise (3 mauvaises reponses) sur une question, la
 // suite se comporte comme le mode "un seul buzzer" (round.forceSingleMode) :
@@ -1859,6 +1861,7 @@ function beginQuestionPlay(info) {
     if (info && info.responseType === 'qcm' && info.timerEnabled && info.timerSeconds > 0) {
       const q = game.q;
       clearAnswerRevealTimer();
+      q.answerEndsAt = Date.now() + info.timerSeconds * 1000; // pour le decompte affiche aux equipes
       answerTimeoutTimer = setTimeout(() => { // fin du temps : la bonne reponse est revelee
         answerTimeoutTimer = null;
         if (game.q === q && revealAnswer()) broadcastState();
@@ -2059,7 +2062,8 @@ function currentForClient(includeSecret, forDisplay) {
     const idx = info.question.qcm_correct_index;
     rest.answer = { index: idx, text: (info.question.qcm_options || [])[idx] || '', note: (forDisplay && !(info.modeSettings && info.modeSettings.hideNote)) ? (info.question.host_note || null) : null };
   }
-  return { ...rest, question, mode: buildModeInfo(info, includeSecret) };
+  const answerEndsAt = rq && rq.answerEndsAt && !rq.answerRevealed && !announcing ? rq.answerEndsAt : null;
+  return { ...rest, answerEndsAt, question, mode: buildModeInfo(info, includeSecret) };
 }
 
 function buildModeInfo(info, includeSecret) {
@@ -2499,6 +2503,7 @@ io.on('connection', (socket) => {
     if (typeof incomingConfig.buzzVolume === 'number' && incomingConfig.buzzVolume >= 0 && incomingConfig.buzzVolume <= 1) {
       config.buzzVolume = incomingConfig.buzzVolume;
     }
+    setSettingStmt.run('buzz_config', JSON.stringify(config));
     broadcastState();
   });
 

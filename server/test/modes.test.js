@@ -449,3 +449,11 @@ test('classement final : les bonnes reponses QCM comptent (et les annulations le
   const s = await until(ctl, (st) => st.scoreboardVisible && st.scoreboardVisible.type === 'closing', 'classement final');
   assert.ok(s.scoreboardVisible.statLines.some((l) => l.endsWith('A (2)')), JSON.stringify(s.scoreboardVisible.statLines));
 });
+
+test('QCM chronometre : echeance diffusee aux joueurs, retiree a la revelation', async () => {
+  await setup({ mode_settings: { mode: 'allfriends' }, questions: [qcm('Q1')], timer: 30 });
+  const s = await until(phone, (st) => st.game.current && st.game.current.answerEndsAt, 'echeance');
+  assert.ok(s.game.current.answerEndsAt - s.serverNow <= 30000);
+  ctl.emit('reveal-answer');
+  await until(phone, (st) => st.game.current.answer && !st.game.current.answerEndsAt, 'revele');
+});

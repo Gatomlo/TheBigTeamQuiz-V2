@@ -212,6 +212,7 @@ function toLocalClock(state){
   shift(state.displayMessage, ['countdownEndsAt']);
   shift(game.auto, ['endsAt', 'nextAt']);
   shift(game.current && game.current.mode, ['decisionEndsAt', 'revealAt']);
+  shift(game.current, ['answerEndsAt']);
   return state;
 }
 
@@ -786,6 +787,21 @@ function setButtonState(state, statusText) {
   buzzButton.className = 'buzzButton ' + state;
   buzzStatus.textContent = statusText;
 }
+
+// Compte a rebours du temps de reponse : QCM chronometre, temps pour buzzer, ou temps de l'equipe qui a la parole.
+function renderAnswerTimer() {
+  const el = document.getElementById('answerTimer');
+  const game = latestState && latestState.game;
+  let endsAt = null;
+  if (game && game.current && game.epreuveStarted && !game.menuVisible) {
+    const round = latestState.round;
+    if (round.activeTeam) endsAt = round.activeTeam === myTeam ? round.answerDeadlineAt : null;
+    else endsAt = game.current.answerEndsAt || round.reflectionEndsAt;
+  }
+  el.hidden = !endsAt;
+  if (endsAt) el.textContent = '⏱ ' + Math.max(0, Math.ceil((endsAt - Date.now()) / 1000)) + ' s';
+}
+setInterval(renderAnswerTimer, 250);
 
 // Recalcule l'affichage chaque seconde pour faire defiler le compte a rebours du cooldown.
 setInterval(render, 1000);
