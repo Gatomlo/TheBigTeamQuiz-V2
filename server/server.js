@@ -1883,7 +1883,7 @@ function closeGameNow() {
   }
   const topCorrectEntry = Object.entries(sessionStats.correctCounts).sort((a, b) => b[1] - a[1])[0];
   if (topCorrectEntry) {
-    statLines.push('🎯 Plus de bonnes réponses : ' + topCorrectEntry[0] + ' (' + topCorrectEntry[1] + ')');
+    statLines.push('✅ Plus de bonnes réponses : ' + topCorrectEntry[0] + ' (' + topCorrectEntry[1] + ')');
   }
   persistFinishedSession();
   clearVote();

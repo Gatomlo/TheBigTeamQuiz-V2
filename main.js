@@ -745,7 +745,7 @@ function renderDisplayScoreboard(state){
     $('#displayScoreboardTitle').text(visible.title || 'Bilan de l\'épreuve');
     var $recap = $('#displayScoreboardList').html('');
     (visible.rows || []).forEach(function(row, i){
-      var bits = ['🎯 ' + row.correct];
+      var bits = ['✅ ' + row.correct];
       if(row.bet !== null && row.bet !== undefined) bits.push('🎲 ' + (row.bet >= 0 ? '+' : '') + row.bet);
       if(row.eliminated) bits.push('💀');
       else if(row.lives !== null && row.lives !== undefined) bits.push(new Array(Math.min(row.lives, 5) + 1).join('❤'));
