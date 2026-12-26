@@ -952,7 +952,14 @@ socket.on('fx', (p) => {
         g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + i * 0.15 + 0.3);
         o.connect(g); g.connect(ctx.destination); o.start(ctx.currentTime + i * 0.15); o.stop(ctx.currentTime + i * 0.15 + 0.35);
       });
-      if (p.sound) new Audio(/^\//.test(p.sound) ? BASE_PATH + p.sound : p.sound).play().catch(() => {});
+      // Le son de l'effet peut interrompre la musique de la question (iPhone, Android) : on la relance ensuite.
+      const resume = () => syncPhoneMusic(latestState);
+      if (p.sound) {
+        const a = new Audio(/^\//.test(p.sound) ? BASE_PATH + p.sound : p.sound);
+        a.addEventListener('ended', resume);
+        a.play().catch(() => {});
+      }
+      setTimeout(resume, Math.max(1500, Math.min(30000, p.duration || 2500)) + 300);
     }
     if (navigator.vibrate) navigator.vibrate(120);
   } catch (e) { /* un effet ne doit jamais perturber le jeu */ }

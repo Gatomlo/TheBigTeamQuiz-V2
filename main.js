@@ -1043,7 +1043,8 @@ if(APP_MODE === 'control'){
     // la vraie diffusion (voir isPrimaryMediaScreen/syncMediaPlayback plus haut).
     suppressMediaEventsBriefly();
   }).on('pause', function(){
-    if(mediaSuppressCount > 0 || mediaSeekGestureSuppressCount > 0 || !buzzSocket) return;
+    // Pause imposee par le navigateur pendant le son d'un effet : ce n'est pas un ordre de l'animateur.
+    if(mediaSuppressCount > 0 || mediaSeekGestureSuppressCount > 0 || fxSoundUntil > Date.now() || !buzzSocket) return;
     buzzSocket.emit('set-media-playing', false);
   }).on('seeked', function(){
     if(mediaSuppressCount > 0 || !buzzSocket) return;
@@ -4998,6 +4999,17 @@ function fxPlayJingle(name){
 }
 // Un nouvel effet remplace le precedent : on coupe animations, legende/media, son de fichier et jingle en cours.
 var fxCurAudio = null, fxAudioTimer = null;
+// Le son d'un effet peut interrompre celui de la question (tablette, telephone) : on le relance une fois l'effet fini.
+var fxSoundUntil = 0, fxResumeTimer = null;
+function fxResumeMedia(){
+  fxSoundUntil = 0;
+  if(embed) embed.lastCmd = null; // force un nouvel ordre de lecture au lecteur YouTube / Spotify
+  if(lastBuzzState) syncMediaPlayback(lastBuzzState);
+}
+function fxHoldMedia(ms){
+  fxSoundUntil = Date.now() + ms + 500;
+  clearTimeout(fxResumeTimer); fxResumeTimer = setTimeout(fxResumeMedia, ms + 300);
+}
 function fxStopAll(){
   fxParticles.length = 0; fxSpawners.length = 0;
   $('.fxOverlay, .fxFlash').each(function(){ var v = $(this).find('video')[0]; if(v){ try { v.pause(); } catch(e){} } }).remove();
@@ -5056,6 +5068,8 @@ function fxPlaySoundFile(url, ms){
         fxSoundUnlocked = false;
       } else if(window.console) console.warn('Son d\'effet non lu :', url, err && err.message);
     });
+    a.addEventListener('ended', function(){ if(fxCurAudio === a) fxResumeMedia(); });
+    a.addEventListener('pause', function(){ if(fxCurAudio === a && !a.ended) fxResumeMedia(); });
     a.addEventListener('error', function(){ if(window.console) console.warn('Son d\'effet illisible (fichier introuvable ou format non reconnu) :', url); });
     clearTimeout(fxAudioTimer); fxAudioTimer = setTimeout(function(){ a.pause(); }, ms + 4000);
   } catch(e){}
@@ -5066,6 +5080,7 @@ function onFxEvent(p){
   if(!playHere) return;
   var ms = Math.max(500, Math.min(30000, p.duration || 3000));
   fxStopAll();
+  if(p.sound || p.jingle || p.mediaType === 'video') fxHoldMedia(ms);
   if(p.animation) fxRunAnimation(p.animation, ms);
   if(p.jingle) fxPlayJingle(p.jingle);
   if(p.sound) fxPlaySoundFile(fxAbsUrl(p.sound), ms);
