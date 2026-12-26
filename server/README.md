@@ -152,9 +152,7 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
   sont créées, les existantes réutilisées ; un scénario du même nom est ignoré (`skip`) ou copié (`copy`) ;
   `dry=1` simule. Médias : extensions autorisées uniquement, copiés sous un nom aléatoire dans `public/uploads/`.
   Liens externes (`https://`, YouTube/Spotify) conservés tels quels.
-- **Jeton animateur** : `STRICT_CONTROL=1` (hors passerelle) exige que la socket du gestionnaire présente le jeton
-  renvoyé par `/api/login` (`auth-control`), sinon les évènements de pilotage sont refusés (`unauthorized`).
-  Désactivé par défaut (comportement historique).
+- **Jeton animateur** : toute la gestion l'exige (voir « Sécurité » plus bas).
 
 ### Effets d'écran (animations, jingles, GIF)
 
@@ -179,14 +177,17 @@ Réglage `vote_settings.autopilot` d'un scénario (Atelier › Scénarios › «
 
 **Pont.** Monté derrière node-gateway, `GET /api/auth/gateway` répond `200` si la passerelle fournit `req.gateway` avec le droit `admin` sur cet outil (`204` sinon, et toujours `204` hors passerelle). `index.html` l'appelle au chargement de l'écran gestionnaire : un animateur connecté à la passerelle passe la porte sans mot de passe (sauf après une déconnexion volontaire de l'onglet). Fichier `server/gateway-bridge.js` = copie de `node-gateway/docs/gateway-bridge.js`. Test : `server/test/gateway-bridge.test.js` (`npm test` dans `server/`). `QUIZ_DATA_DIR` (facultatif) déplace `data/` pour les essais.
 
-**Sécurité (derrière la passerelle).** Dès que l'app est montée par node-gateway, la gestion est réservée au droit `admin` de la passerelle :
-- routes HTTP de gestion (`/api/epreuves`, `/api/questions`, `/api/scenarios`, `/api/upload`, `/api/import-playlist`, `/api/games`, `DELETE /api/games/:id`, `/api/change-password`) : `401` sinon. Restent publiques : `/api/leaderboard`, `/api/games/share/:token`, `/api/login`, `/api/auth/gateway` ;
-- événements Socket.IO : seuls `register-role`, `create-team`, `buzz`, `cast-vote`, `submit-answer` (joueurs et projecteur) sont publics ; tout le pilotage exige le droit `admin` (la passerelle fournit `identify(req)` via `attachToServer`) ; un refus émet `unauthorized` au client ;
-- aucun en-tête CORS (même origine) ;
+**Sécurité.** La gestion est réservée à l'animateur : connecté par mot de passe (`/api/login` renvoie un jeton) ou, derrière la passerelle, avec le droit `admin`.
+- routes HTTP `/api/*` : `401` sans jeton (en-tête `X-Manager-Token`). Restent publiques : `/api/leaderboard`, `/api/games/share/:token`, `/api/login`, `/api/auth/gateway` ;
+- Socket.IO : le jeton est présenté à la connexion (`auth.token`) ou par `auth-control`. Sans lui, pas de rôle `control` (donc ni réponses ni choix secrets) et seuls les évènements des joueurs et du projecteur passent (`SOCKET_PUBLIC_EVENTS`) ; un refus émet `unauthorized` ;
+- changer le mot de passe renouvelle le jeton : les autres appareils animateurs doivent se reconnecter ;
+- derrière la passerelle : aucun en-tête CORS (en autonome, CORS ouvert) ;
 - uploads : images, audio et vidéo uniquement (`.html`, `.svg`, `.js`… refusés), fichiers servis en `nosniff` avec `Content-Security-Policy: sandbox` ;
-- mot de passe : plus de valeur par défaut (`quiz2024` était public). Sans `MANAGER_PASSWORD` ni mot de passe enregistré, un mot de passe aléatoire est généré **une fois** et affiché dans la console ; 8 caractères minimum.
+- mot de passe : pas de valeur par défaut. Sans `MANAGER_PASSWORD` ni mot de passe enregistré, un mot de passe aléatoire est généré **une fois** et affiché dans la console ; 8 caractères minimum.
 
-**En lancement autonome (`node server.js`)** le comportement historique est conservé pour ne pas casser un usage existant : routes et événements de gestion ouverts, CORS ouvert. **Ne pas exposer cette variante sur Internet** : la porte du gestionnaire ne masque que l'interface.
+**Servir le front.** Utiliser `http://<serveur>:3000/gestion/` (liste blanche de fichiers). **Ne jamais servir la racine du dépôt** avec un serveur de fichiers statique : `server/data/quiz.db` et la corbeille seraient téléchargeables par n'importe qui sur le réseau. Le trafic est en HTTP : utiliser un Wi-Fi protégé, ou HTTPS devant le serveur.
+
+`STRICT_CONTROL=0` coupe la protection (essais automatiques uniquement).
 
 ## Recherche de GIF (GIPHY)
 

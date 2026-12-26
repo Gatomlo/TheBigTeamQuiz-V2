@@ -1,5 +1,6 @@
 'use strict';
 // Reprise apres coupure (instantane SQLite) et jeton animateur (STRICT_CONTROL), avec de vrais redemarrages du serveur.
+process.env.STRICT_CONTROL = '0'; // ces essais pilotent sans se connecter (voir security.test.js)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

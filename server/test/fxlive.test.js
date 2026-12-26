@@ -1,5 +1,6 @@
 'use strict';
 // Effets d'ecran : bibliotheque, declenchement manuel, regles automatiques par scenario, export/import.
+process.env.STRICT_CONTROL = '0'; // ces essais pilotent sans se connecter (voir security.test.js)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

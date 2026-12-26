@@ -1,3 +1,27 @@
+// Acces animateur : le jeton recu a la connexion accompagne toutes les requetes de gestion (et la socket).
+// Refus du serveur (jeton absent ou perime) => on redemande le mot de passe.
+function showManagerGate(){
+  if(APP_MODE !== 'control') return;
+  localStorage.removeItem('managerAuthenticatedUntil');
+  localStorage.removeItem('managerToken');
+  document.getElementById('managerLoginGate').hidden = false;
+}
+function managerToken(){ return localStorage.getItem('managerToken') || ''; }
+(function(){
+  var nativeFetch = window.fetch.bind(window);
+  window.fetch = function(url, opts){
+    var api = BUZZ_SERVER_URL + '/api/';
+    if(APP_MODE !== 'control' || typeof url !== 'string' || url.indexOf(api) !== 0) return nativeFetch(url, opts);
+    opts = Object.assign({}, opts);
+    opts.headers = Object.assign({}, opts.headers, managerToken() ? { 'X-Manager-Token': managerToken() } : {});
+    return nativeFetch(url, opts).then(function(r){
+      // /login et /change-password repondent 401 pour un mot de passe faux : pas une session perimee.
+      if(r.status === 401 && !/^(login|change-password)/.test(url.slice(api.length))) showManagerGate();
+      return r;
+    });
+  };
+})();
+
 // Meme liste que server/public/buzz.js (cote joueur) : le son est attache a
 // l'equipe, choisi a sa creation (par le joueur ou par defaut ici), et
 // modifiable ensuite depuis ce panneau de gestion.
@@ -1679,14 +1703,16 @@ function loadBuzzClient(){
   // BUZZ_SERVER_URL peut porter un prefixe (ex. https://hote/quiz derriere la passerelle
   // node-gateway) : sans ca, io() le prendrait pour un namespace. Origine + chemin explicite.
   var buzzUrl = new URL(BUZZ_SERVER_URL, location.href);
-  buzzSocket = io(buzzUrl.origin, { path: buzzUrl.pathname.replace(/\/+$/, '') + '/socket.io' });
+  buzzSocket = io(buzzUrl.origin, {
+    path: buzzUrl.pathname.replace(/\/+$/, '') + '/socket.io',
+    auth: function(cb){ cb(APP_MODE === 'control' ? { token: managerToken() } : {}); }
+  });
   // Derriere la passerelle, le serveur refuse le pilotage si l'animateur n'y est pas connecte (droit admin).
   buzzSocket.on('unauthorized', function(){
     showToast('Action refusée : reconnectez-vous (menu → déconnexion, puis mot de passe) ou connectez-vous à la passerelle avec un compte animateur (droit admin).', 'error');
   });
   buzzSocket.on('connect', function(){
     buzzSocket.emit('register-role', APP_MODE);
-    if(APP_MODE === 'control'){ var tok = localStorage.getItem('managerToken'); if(tok) buzzSocket.emit('auth-control', tok); }
     // Seul l'ecran gestionnaire fait autorite sur la liste d'equipes :
     // l'ecran d'affichage ne doit jamais pousser sa propre reconstruction
     // (basee sur un localStorage potentiellement perime, ex. equipes creees
@@ -1700,7 +1726,9 @@ function loadBuzzClient(){
     // se connectait). Le serveur reste seul maitre du reglage ; on se contente
     // de refleter sa valeur dans l'UI (voir handleBuzzState -> state.config).
     if(APP_MODE === 'control'){
-      syncTeamsToServer();
+      buzzSocket.emit('auth-control', managerToken(), function(res){
+        if(res && res.ok) syncTeamsToServer(); else showManagerGate();
+      });
     }
   });
   buzzSocket.on('connect_error', function(err){
@@ -3259,7 +3287,7 @@ $('#questionMediaStartInput').on('input', function(){ var q = curQuestion(); if(
 // Medias : fichiers deposes ou choisis, envoyes aussitot ; chaque type a sa place
 // (plusieurs images, un audio, une video) et peut etre retire individuellement.
 var atFfmpeg = false;
-fetch(BUZZ_SERVER_URL + '/api/capabilities').then(function(r){ return r.json(); }).then(function(c){ atFfmpeg = !!c.ffmpeg; }).catch(function(){});
+if(APP_MODE === 'control') fetch(BUZZ_SERVER_URL + '/api/capabilities').then(function(r){ return r.json(); }).then(function(c){ atFfmpeg = !!c.ffmpeg; }).catch(function(){});
 $(document).on('click', '#atNormalize', function(){
   var q = curQuestion(); if(!q || !q.audio_path) return;
   var $b = $(this).prop('disabled', true).text('Traitement…');
@@ -4002,10 +4030,8 @@ function attemptManagerLogin(){
   }).then(function(result){
     if(result.status === 200){
       localStorage.setItem('managerAuthenticatedUntil', String(Date.now() + MANAGER_SESSION_DURATION_MS));
-      if(result.data && result.data.token){ localStorage.setItem('managerToken', result.data.token); if(buzzSocket) buzzSocket.emit('auth-control', result.data.token); }
-      $('#managerLoginGate').prop('hidden', true);
-      $('#managerLoginError').prop('hidden', true);
-      $('#managerLoginPasswordInput').val('');
+      if(result.data && result.data.token) localStorage.setItem('managerToken', result.data.token);
+      location.reload(); // recharge listes et connexion avec le jeton
     } else if(result.status === 429){
       var minutes = Math.ceil((result.data.retryAfterSeconds || 0) / 60);
       $('#managerLoginError').text('Trop de tentatives, réessayez dans ' + minutes + ' minute' + (minutes !== 1 ? 's' : '') + '.').prop('hidden', false);
@@ -4056,6 +4082,7 @@ $( "#changePasswordSubmitButton" ).on( "click", function(){
     return r.json().then(function(data){ return { status: r.status, data: data }; });
   }).then(function(result){
     if(result.status === 200){
+      if(result.data.token){ localStorage.setItem('managerToken', result.data.token); if(buzzSocket) buzzSocket.emit('auth-control', result.data.token); }
       $('#changePasswordModal').modal('hide');
       showToast('Mot de passe changé avec succès.', 'success');
     } else if(result.status === 429){
@@ -4273,6 +4300,7 @@ function atPostImport(buf, query, title){
   return new Promise(function(resolve, reject){
     var xhr = new XMLHttpRequest();
     xhr.open('POST', BUZZ_SERVER_URL + '/api/import' + query);
+    if(managerToken()) xhr.setRequestHeader('X-Manager-Token', managerToken());
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     var mb = (buf.byteLength / 1048576).toFixed(buf.byteLength > 10485760 ? 0 : 1) + ' Mo';
     importOverlay(true, title, 'Envoi de l\'archive (' + mb + ')…', 0);

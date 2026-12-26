@@ -22,30 +22,28 @@ app.set('trust proxy', true);
 const server = http.createServer(app); // utilise seulement en lancement autonome (voir la fin du fichier)
 let io = null; // Socket.IO est cree par createIo() : sur ce serveur HTTP, ou celui de la passerelle
 
-// SECURITE (voir README, section Securite). Derriere node-gateway (req.gateway pose par la passerelle), le front et
-// l'API ont la meme origine : AUCUN en-tete CORS n'est envoye (un site tiers ne peut plus appeler cette API depuis
-// le navigateur d'un visiteur), et la gestion exige le droit « admin » de la passerelle. En lancement autonome
-// (node server.js), le comportement historique est conserve : CORS ouvert (le front peut etre servi ailleurs, ?buzz=).
+// SECURITE (voir README, section Securite). La gestion (routes /api et pilotage Socket.IO) exige le jeton animateur,
+// remis par /api/login, ou le droit « admin » de node-gateway. Derriere la passerelle, AUCUN en-tete CORS n'est envoye.
+// En lancement autonome (node server.js), le CORS reste ouvert (le front peut etre servi ailleurs, ?buzz=).
 app.use((req, res, next) => {
   res.header('Referrer-Policy', 'strict-origin-when-cross-origin'); // YouTube refuse l'integration (erreur 153) sans referent
   if (!gatewayBridge.behindGateway(req)) {
     res.header('Access-Control-Allow-Origin', '*');
     res.header('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    res.header('Access-Control-Allow-Headers', 'Content-Type');
+    res.header('Access-Control-Allow-Headers', 'Content-Type, X-Manager-Token');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
   next();
 });
 app.use(express.json());
 
-// Routes HTTP de gestion : droit « admin » de la passerelle exige (derriere la passerelle uniquement).
-// Restent publiques : le classement, le partage d'une partie (lien secret), la connexion par mot de passe,
-// et la route de pont. Les joueurs (telephones) n'appellent que /api/games/share/:token.
-const PUBLIC_API = (req) => req.path === '/login' || req.path === '/auth/gateway'
-  || (req.method === 'GET' && (req.path === '/leaderboard' || /^\/games\/share\/[^/]+$/.test(req.path)));
+// Routes HTTP de gestion : animateur connecte exige. Restent publiques : le classement, le partage d'une partie
+// (lien secret), la connexion par mot de passe et la route de pont. Les telephones n'appellent que /api/games/share/:token.
+const PUBLIC_API = (p, method) => p === '/login' || p === '/auth/gateway'
+  || (method === 'GET' && (p === '/leaderboard' || /^\/games\/share\/[^/]+$/.test(p)));
 app.use('/api', (req, res, next) => {
-  if (!gatewayBridge.behindGateway(req) || PUBLIC_API(req) || gatewayBridge.identity(req, 'admin')) return next();
-  res.status(401).json({ error: 'Connexion requise : droit admin sur la passerelle.' });
+  if (PUBLIC_API(req.path.replace(/\/+$/, '').toLowerCase(), req.method) || isManagerRequest(req)) return next();
+  res.status(401).json({ error: 'Connexion requise : mot de passe animateur ou droit admin sur la passerelle.' });
 });
 // Fichiers envoyes : jamais interpretes (nosniff) ni executes meme si un contenu actif s'y glissait (sandbox).
 app.use('/uploads', (req, res, next) => {
@@ -869,20 +867,24 @@ if (!MANAGER_PASSWORD && !getSettingStmt.get('manager_password_hash')) {
   console.log('========================================================');
 }
 
-// Jeton animateur : secret aleatoire conserve en base ; la connexion reussie (/api/login) renvoie le jeton, que l'ecran
-// gestionnaire presente sur sa socket ('auth-control'). Avec STRICT_CONTROL=1, hors passerelle, les evenements de
-// pilotage Socket.IO exigent ce jeton (sinon n'importe quel telephone pourrait les emettre depuis sa console).
+// Jeton animateur : derive d'un secret conserve en base. La connexion reussie (/api/login) le renvoie ; le gestionnaire
+// le presente a chaque requete HTTP (en-tete X-Manager-Token) et a l'ouverture de sa socket. Changer le mot de passe
+// renouvelle le secret : les anciens jetons ne valent plus rien. STRICT_CONTROL=0 coupe la protection (essais
+// automatiques uniquement, sans effet derriere la passerelle).
 function controlToken() {
   let row = getSettingStmt.get('control_token_secret');
   if (!row || !row.value) { setSettingStmt.run('control_token_secret', crypto.randomBytes(32).toString('hex')); row = getSettingStmt.get('control_token_secret'); }
   return crypto.createHmac('sha256', row.value).update('control').digest('hex');
 }
 function validControlToken(t) {
-  if (typeof t !== 'string' || t.length !== 64) return false;
-  const expected = controlToken();
-  return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(expected));
+  if (typeof t !== 'string' || !/^[0-9a-f]{64}$/.test(t)) return false;
+  return crypto.timingSafeEqual(Buffer.from(t), Buffer.from(controlToken()));
 }
-const STRICT_CONTROL = process.env.STRICT_CONTROL === '1';
+const STRICT_CONTROL = process.env.STRICT_CONTROL !== '0';
+function isManagerRequest(req) {
+  if (gatewayBridge.behindGateway(req)) { if (gatewayBridge.identity(req, 'admin')) return true; } else if (!STRICT_CONTROL) return true;
+  return validControlToken(req.get('x-manager-token'));
+}
 
 // ---- Bibliotheque d'effets d'ecran ----
 // Effets masques de la console de l'animateur (ils restent utilisables par les regles automatiques).
@@ -1037,7 +1039,8 @@ app.post('/api/change-password', (req, res) => {
   }
   loginAttemptsByIp.delete(req.ip);
   setSettingStmt.run('manager_password_hash', hashPassword(newPassword));
-  res.json({ ok: true });
+  setSettingStmt.run('control_token_secret', crypto.randomBytes(32).toString('hex')); // deconnecte les autres animateurs
+  res.json({ ok: true, token: controlToken() });
 });
 
 // ---- Etat du jeu en memoire (une seule partie en cours a la fois) ----
@@ -2272,7 +2275,7 @@ function broadcastState() {
   const forDisplay = currentState(false, true); // idem + note de l'animateur de la question revelee
   for (const [id, s] of io.sockets.sockets) {
     const role = socketRoles.get(id);
-    let view = role === 'control' ? full : (role === 'display' ? forDisplay : redacted);
+    let view = role === 'control' && s.data.isManager() ? full : (role === 'display' ? forDisplay : redacted);
     // Scores masques : chaque telephone continue de recevoir les points de SA propre equipe.
     const mine = s.data.team;
     if (view === redacted && redacted.scoresHidden && teams.includes(mine)) {
@@ -2285,20 +2288,24 @@ function broadcastState() {
 // Evenements Socket.IO que les joueurs (telephones) et le projecteur ont le droit d'emettre : tout le reste est du
 // pilotage de la partie, reserve a l'animateur. Derriere la passerelle, la poignee de main porte le cookie de session
 // de la passerelle, que identify(req) (fourni par attachToServer) transforme en { user, role }.
-const SOCKET_PUBLIC_EVENTS = new Set(['embed-error', 'register-role', 'watch-team', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'set-ready', 'disconnect']);
+const SOCKET_PUBLIC_EVENTS = new Set(['media-started', 'embed-error', 'register-role', 'watch-team', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'set-ready', 'disconnect']);
 let gatewayIdentify = null;
 
 function registerSocketHandlers() {
 io.on('connection', (socket) => {
-  const isManager = (!gatewayIdentify && !STRICT_CONTROL) || (!!gatewayIdentify && ((gatewayIdentify(socket.request) || {}).role === 'admin'));
-  let tokenOk = false;
-  socket.on('auth-control', (token, ack) => { // jeton animateur (STRICT_CONTROL=1)
-    tokenOk = validControlToken(token);
-    if (typeof ack === 'function') ack({ ok: tokenOk });
+  const trusted = (!gatewayIdentify && !STRICT_CONTROL) || (!!gatewayIdentify && ((gatewayIdentify(socket.request) || {}).role === 'admin'));
+  socket.data.token = (socket.handshake.auth || {}).token;
+  // Reverifie a chaque usage : un changement de mot de passe retire aussitot les droits.
+  const isManager = () => trusted || validControlToken(socket.data.token);
+  socket.data.isManager = isManager;
+  socket.on('auth-control', (token, ack) => { // connexion faite apres l'ouverture de la socket
+    if (token) socket.data.token = token;
+    if (isManager() && socket.data.wantsControl) { socketRoles.set(socket.id, 'control'); broadcastState(); }
+    if (typeof ack === 'function') ack({ ok: isManager() });
   });
   socket.use(([event], next) => {
-    if (isManager || tokenOk || SOCKET_PUBLIC_EVENTS.has(event) || event === 'auth-control') return next();
-    socket.emit('unauthorized', { event }); // le gestionnaire doit etre connecte a la passerelle avec le droit admin
+    if (SOCKET_PUBLIC_EVENTS.has(event) || event === 'auth-control' || isManager()) return next();
+    socket.emit('unauthorized', { event });
     next(new Error('unauthorized'));
   });
   socket.emit('state', currentState());
@@ -2311,6 +2318,9 @@ io.on('connection', (socket) => {
   });
 
   socket.on('register-role', (role) => {
+    // « control » recoit les reponses et les choix secrets : reserve a l'animateur connecte.
+    socket.data.wantsControl = role === 'control';
+    if (role !== 'display' && role !== 'phone' && !(role === 'control' && isManager())) return;
     const previous = socketRoles.get(socket.id);
     if (previous === 'display') displayClientCount--;
     if (previous === 'phone') phoneClientCount--;
@@ -2840,6 +2850,8 @@ io.on('connection', (socket) => {
   // Envoye par l'ecran qui joue le son (display, ou gestionnaire seul) quand la piste/video de la
   // question joue REELLEMENT : c'est alors que le decompte pour buzzer demarre, aligne sur la musique.
   socket.on('media-started', () => {
+    // Envoye par l'ecran qui joue le son (projecteur, sans connexion, ou gestionnaire) : jamais un telephone.
+    if (socketRoles.get(socket.id) !== 'display' && !socket.data.isManager()) return;
     if (!round.awaitingMediaStart || !game.mediaPlaying || round.activeTeam) return;
     resumeReflectionTimer();
     broadcastState();
@@ -2889,7 +2901,7 @@ io.on('connection', (socket) => {
         broadcastState();
       }
     }
-    for (const [id, sk] of io.sockets.sockets) if (socketRoles.get(id) === 'control') sk.emit('embed-error', { code: String(code || '').slice(0, 20) });
+    for (const [id, sk] of io.sockets.sockets) if (socketRoles.get(id) === 'control' && sk.data.isManager()) sk.emit('embed-error', { code: String(code || '').slice(0, 20) });
   });
   socket.on('set-media-playing', (playing) => {
     if (typeof playing !== 'boolean') return;

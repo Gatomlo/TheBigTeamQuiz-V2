@@ -1,6 +1,7 @@
 'use strict';
 // Modes de jeu des epreuves, de bout en bout (API + Socket.IO) : points automatiques, joker/pari avec phase
 // d'annonce, eliminatoire, chaine, mort subite, surcharge par scenario, annulation.
+process.env.STRICT_CONTROL = '0'; // ces essais pilotent sans se connecter (voir security.test.js)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

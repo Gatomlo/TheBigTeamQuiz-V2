@@ -1,5 +1,6 @@
 'use strict';
 // Export / import d'epreuves et de scenarios (archive ZIP : quiz.json + medias/).
+process.env.STRICT_CONTROL = '0'; // ces essais pilotent sans se connecter (voir security.test.js)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');

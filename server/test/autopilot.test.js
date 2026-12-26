@@ -1,5 +1,6 @@
 'use strict';
 // Scenario autonome (sans animateur) : attente « Pret ? », enchainement des epreuves/questions, points automatiques, fin.
+process.env.STRICT_CONTROL = '0'; // ces essais pilotent sans se connecter (voir security.test.js)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
