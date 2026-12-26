@@ -31,7 +31,7 @@ Outil de quiz en direct pour team building (Team Building du Phoenix) : l'animat
 
 ## Lancer / tester / déployer
 - Prod : serveur Node port 3000, site statique port 8080 (ne pas toucher sans accord de l'utilisateur).
-- Test : `cd server && PORT=3099 node server.js` + `npx http-server -p 8099 -c-1 .` puis `http://127.0.0.1:8099/index.html?buzz=http://127.0.0.1:3099` (display : ajouter `&mode=display`, téléphone : `http://127.0.0.1:3099/`). **La base `server/data/quiz.db` est la même qu'en prod** : nettoyer toute donnée de test, privilégier le mode répétition.
+- Test : `cd server && PORT=3099 node server.js` + `npx http-server -p 8099 -c-1 .` puis `http://127.0.0.1:8099/index.html?buzz=http://127.0.0.1:3099` (display : ajouter `&mode=display`, téléphone : `http://127.0.0.1:3099/`). La base `server/data/quiz.db` n'est pas versionnée ; **sur la machine de prod, c'est la même que pour les essais** : nettoyer toute donnée de test, privilégier le mode répétition.
 - Authentification gestionnaire : mot de passe (par défaut `quiz2024` tant qu'inchangé), mémorisée via `localStorage.managerAuthenticatedUntil`.
 
 ## Méthode de travail

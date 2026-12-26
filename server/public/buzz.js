@@ -744,7 +744,7 @@ function renderAnnounceBlock(game, mode) {
   const out = !!t.eliminated;
   jokerButton.hidden = !s.joker.enabled || out;
   const betLocked = s.bet.enabled && alreadyDecided; // le pari est valide au premier appui
-  jokerButton.disabled = !t.jokersLeft || betLocked;
+  jokerButton.disabled = !t.jokersLeft;
   jokerButton.classList.toggle('isOn', decisionJokerOn);
   jokerButton.textContent = t.jokersLeft
     ? (decisionJokerOn ? '🃏 Joker activé (x' + s.joker.multiplier + ') — toucher pour annuler' : '🃏 Jouer mon joker (x' + s.joker.multiplier + ' les points)')
@@ -757,8 +757,7 @@ function renderAnnounceBlock(game, mode) {
     btn.classList.toggle('isOn', decisionBet === stake);
   });
   betHint.textContent = (score > 0 ? 'Vous avez ' + score + ' point' + (score > 1 ? 's' : '') + '. ' : "Vous n'avez pas encore de points : mise gratuite de 1 point. ") +
-    'Juste : vous gagnez la mise. Faux : vous la perdez. Sans pari, aucun point.' +
-    (s.joker.enabled ? ' Pour le joker, activez-le AVANT de miser.' : '');
+    'Juste : vous gagnez la mise. Faux : vous la perdez. Sans pari, aucun point.';
   confirmDecisionButton.hidden = out || s.bet.enabled;
   if (out) decisionStatus.textContent = 'Votre équipe est éliminée : vous suivez la suite en spectateur.';
   else if (s.bet.enabled) decisionStatus.textContent = alreadyDecided ? 'Pari validé ✓' + (decisionBet ? ' 🎲 ' + decisionBet : '') : 'Touchez votre mise : le pari est validé immédiatement.';

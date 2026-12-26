@@ -5,7 +5,7 @@
   "checked_at": "2026-12-20",
   "files": {
     "server/transfer.js": "94ec67862a141a93920b5b6413bd5fabaca81a02af5fd22ab957bbb1c63f665f",
-    "server/gamemodes.js": "5bbc4026000644abb8fa681baacb3be0dd3fb5e31ac83bac652c59024c35c57f",
+    "server/gamemodes.js": "ba48d7852589abe9df6d4916a5e83b8b1b230974b14e12a4051591ed519d888b",
     "server/fx.js": "def7c5a422d07456c2aebd79529b112436fd299956de4336e42e833f5d0269ff"
   }
 }

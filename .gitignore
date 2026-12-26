@@ -1,8 +1,7 @@
 server/node_modules/
 server/public/uploads/
 
-# Fichiers temporaires SQLite (le fichier quiz.db est versionne)
-server/data/*-wal
-server/data/*-shm
+# Donnees reelles (base, corbeille) : jamais versionnees, sinon un « git pull » peut les ecraser
+server/data/
 __pycache__/
 *.pyc

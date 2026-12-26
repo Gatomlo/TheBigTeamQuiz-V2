@@ -120,7 +120,7 @@ test('surcharge de scenario : le mode du scenario remplace celui de l\'epreuve',
   assert.equal(ctl.latest.teamScores.A, 50);
 });
 
-test('joker + pari : annonce sans enonce, choix secrets, gains et pertes', async () => {
+test('pari (le joker est ignore) : annonce sans enonce, choix secrets, gains et pertes', async () => {
   await setup({
     mode_settings: { mode: 'allfriends', joker: { enabled: true, multiplier: 2, count: 1 }, bet: { enabled: true }, decisionSeconds: 0 },
     questions: [qcm('Question secrete', 1, { teaser: 'Cinéma des années 80' }), qcm('Q2', 1, { teaser: 'Sport' })], scores: { A: 20, B: 20, C: 20 }, points: 10
@@ -134,25 +134,37 @@ test('joker + pari : annonce sans enonce, choix secrets, gains et pertes', async
   answer('A', 1);
   await sleep(80);
   assert.equal(ctl.latest.game.answers.A, undefined);
-  // choix : A joker + mise 5 ; B mise trop haute (plafonnee au score) ; C passe
-  assert.deepEqual((await ack(phone, 'set-decision', { team: 'A', joker: true, bet: 5 })).decision, { joker: true, bet: 5 });
+  // choix : A mise 5 (joker refuse, incompatible avec le pari) ; B mise trop haute (plafonnee au score) ; C passe
+  assert.deepEqual((await ack(phone, 'set-decision', { team: 'A', joker: true, bet: 5 })).decision, { joker: false, bet: 5 });
   assert.equal((await ack(phone, 'set-decision', { team: 'B', joker: false, bet: 999 })).decision.bet, 20);
   await ack(phone, 'set-decision', { team: 'C', joker: false, bet: 0 });
   const secret = await until(ctl, (s) => s.game.current.mode.decidedTeams.length === 3, 'decisions');
-  assert.equal(secret.game.current.mode.decisions.A.joker, true);
+  assert.equal(secret.game.current.mode.decisions.A.joker, false);
   assert.equal((await until(display, (s) => s.game.current.mode.decidedTeams.length === 3, 'display')).game.current.mode.decisions, null);
   ctl.emit('reveal-question');
   await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revele');
   assert.equal((await until(display, (s) => s.game.current.mode.phase === 'play', 'display revele')).game.current.question.text, 'Question secrete');
-  assert.equal(ctl.latest.game.current.mode.teams.A.jokersLeft, 0, 'joker consomme');
+  assert.equal(ctl.latest.game.current.mode.settings.joker.enabled, false);
   answer('A', 1); answer('B', 0); answer('C', 1);
   const s = await until(ctl, (st) => Object.keys(st.game.validations).length === 3, 'validations');
   // A : pari gagne = seule la mise (+5, pas les points de la question ni le joker) -> 25 ; B : mise de 20 perdue -> 0 ; C sans mise : 0 -> 20
   assert.deepEqual([s.teamScores.A, s.teamScores.B, s.teamScores.C], [25, 0, 20]);
-  // 2e question : A n'a plus de joker (1 par scenario), la demande est ignoree
+});
+
+test('joker seul : consomme a la revelation, points doubles, un par scenario', async () => {
+  await setup({
+    mode_settings: { mode: 'allfriends', joker: { enabled: true, multiplier: 2, count: 1 }, decisionSeconds: 0 },
+    questions: [qcm('Q1', 1, { teaser: 'T' }), qcm('Q2', 1, { teaser: 'T' })], points: 10
+  });
+  assert.equal((await ack(phone, 'set-decision', { team: 'A', joker: true })).decision.joker, true);
+  ctl.emit('reveal-question');
+  await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revele');
+  assert.equal(ctl.latest.game.current.mode.teams.A.jokersLeft, 0, 'joker consomme');
+  answer('A', 1);
+  await until(ctl, (s) => s.teamScores.A === 20, 'points doubles');
   ctl.emit('next-question');
-  await until(ctl, (st) => st.game.current.questionIndex === 1 && st.game.current.mode.phase === 'announce', 'question 2');
-  assert.equal((await ack(phone, 'set-decision', { team: 'A', joker: true, bet: 0 })).decision.joker, false);
+  await until(ctl, (s) => s.game.current.questionIndex === 1 && s.game.current.mode.phase === 'announce', 'question 2');
+  assert.equal((await ack(phone, 'set-decision', { team: 'A', joker: true })).decision.joker, false);
 });
 
 test('pari : une equipe a 0 point mise 1 point sans passer en negatif ; pas de reponse = mise perdue', async () => {

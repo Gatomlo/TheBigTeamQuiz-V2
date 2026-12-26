@@ -2468,7 +2468,7 @@ function modeFormHtml(){
     '<label class="atCheck"><input type="checkbox" data-m="joker.enabled"> Joker <small>(points multipliés, avec annonce du thème)</small></label>' +
     '<div class="atTwo atSub" data-m-sub="joker.enabled">' + modeNum('joker.multiplier', 'Multiplicateur') + modeNum('joker.count', 'Jokers par équipe') +
       '<div><label class="atLbl">Valable pour<select class="form-select form-select-sm" data-m="joker.scope"><option value="scenario">Tout le scénario</option><option value="epreuve">Cette épreuve</option></select></label></div></div>' +
-    '<label class="atCheck"><input type="checkbox" data-m="bet.enabled"> Pari <small>(mise de 1, 5, 10 ou 50 points : on gagne la mise seule si juste, on la perd sinon ; sans mise, aucun point)</small></label>' +
+    '<label class="atCheck"><input type="checkbox" data-m="bet.enabled"> Pari <small>(exclut le joker ; mise de 1, 5, 10 ou 50 points : on gagne la mise seule si juste, on la perd sinon ; sans mise, aucun point)</small></label>' +
     '<div class="atSub" data-m-sub="decision">' + modeNum('decisionSeconds', 'Temps pour décider du joker / pari', '(s, 0 = l\'animateur révèle à la main)') +
       '<label class="atCheck"><input type="checkbox" data-m="revealWhenAllDecided"> Révéler dès que toutes les équipes ont choisi</label>' +
       '<div class="atHelp">⚠ Joker et pari demandent une <b>annonce du thème</b> sur chaque question (champ « Annonce » de l\'éditeur).</div></div>' +
@@ -2503,6 +2503,12 @@ function mSet(obj, path, v){
   keys.forEach(function(k){ o[k] = o[k] || {}; o = o[k]; });
   o[last] = v;
 }
+// Joker et pari sont exclusifs : cocher l'un decoche l'autre (en capture, avant la lecture du formulaire).
+document.addEventListener('change', function(ev){
+  var key = ev.target.getAttribute && ev.target.getAttribute('data-m');
+  if((key !== 'joker.enabled' && key !== 'bet.enabled') || !ev.target.checked) return;
+  $(ev.target).closest('.atModeForm').find('[data-m="' + (key === 'joker.enabled' ? 'bet.enabled' : 'joker.enabled') + '"]').prop('checked', false);
+}, true);
 function modeRefresh($root, responseType){
   var allowed = MODES_BY_TYPE[responseType] || Object.keys(MODE_LABELS);
   var $mode = $root.find('[data-m="mode"]');
@@ -4126,7 +4132,7 @@ var MODE_PRESETS = {
   duel: { label: '⚡ Duel au buzzer (le meilleur gagne)', s: { mode: 'bestwins', penalty: 5 } },
   survivor: { label: '💀 Survivor (éliminatoire, 2 vies)', s: { mode: 'allfriends', elimination: { enabled: true, lives: 2, bonus: 20 } } },
   friendly: { label: '🤝 Convivial (tous copains + rattrapage)', s: { mode: 'allfriends', catchup: { enabled: true, maxBonusPct: 50, onlyLast: false, visible: false } } },
-  finale: { label: '🏆 Finale (joker + pari + scores masqués)', s: { mode: 'allfriends', joker: { enabled: true, multiplier: 2, count: 1, scope: 'epreuve' }, bet: { enabled: true }, hideScores: true, capPerQuestion: 60 } }
+  finale: { label: '🏆 Finale (pari + scores masqués)', s: { mode: 'allfriends', bet: { enabled: true }, hideScores: true, capPerQuestion: 60 } }
 };
 
 // Regle en clair, pour l'animateur (et le projecteur) : une phrase par reglage actif.

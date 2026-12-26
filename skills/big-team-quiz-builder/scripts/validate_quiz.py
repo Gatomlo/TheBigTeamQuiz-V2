@@ -52,6 +52,7 @@ def check_mode(r, where, ms, rtype, partial):
             if k not in keys: r.warn(where, f'{g}.{k} inconnu (ignoré)')
         for k, (lo, hi) in GROUP_RANGES.get(g, {}).items():
             if k in ms[g] and (not isinstance(ms[g][k], (int, float)) or not lo <= ms[g][k] <= hi): r.warn(where, f'{g}.{k}={ms[g][k]!r} hors plage {lo}–{hi}')
+        if g == 'joker' and ms[g].get('enabled') and (ms.get('bet') or {}).get('enabled'): r.warn(where, 'joker et pari sont exclusifs : le joker sera ignoré')
         if g == 'joker' and ms[g].get('scope') not in (None, 'scenario', 'epreuve'): r.warn(where, 'joker.scope doit être « scenario » ou « epreuve »')
 
 def uses_announce(ms):

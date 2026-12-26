@@ -89,7 +89,8 @@ pas plus.
 
 Le contenu fige d'origine (Komencasapel, etc.) a ete converti une fois pour
 toutes en epreuves/scenario via `server/scripts/migrate-legacy-content.js`
-(deja execute — le scenario "Quiz d'origine" est dans `data/quiz.db`). Ce
+(deja execute). La base `data/quiz.db` n'est pas versionnee : une nouvelle
+installation demarre vide (import d'archives depuis l'Atelier). Ce
 script n'a pas besoin d'etre relance ; il est conserve pour reference/tracabilite.
 
 ## Endpoints
@@ -118,7 +119,7 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
 
 - Modes : `classic` (points saisis a la main, comportement historique), `allfriends`, `timecounts`, `bestwins`,
   `ranking`, `suddendeath` (buzzer). Modes proposes selon le type de reponse : `MODES_BY_TYPE`.
-- Modificateurs : `joker`, `bet` (pari), `elimination`, `chain`, `catchup` (rattrapage).
+- Modificateurs : `joker`, `bet` (pari), `elimination`, `chain`, `catchup` (rattrapage). `joker` et `bet` sont exclusifs : si les deux sont demandes, le joker est desactive.
 - Des qu'un mode ou un modificateur est actif, le serveur calcule et attribue les points : QCM juges des la
   reponse, buzzer via `resolve-correct` / `resolve-wrong` (accuse `{ auto, points }`), direct via `validate-answer`.
   Un score ne descend jamais sous 0. `undo-auto` annule la derniere action automatique.

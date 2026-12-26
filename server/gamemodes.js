@@ -53,7 +53,7 @@ function normalizeModeSettings(raw, responseType) {
     rank2: toInt(src.rank2, 0, 1000, 6),
     rankOthers: toInt(src.rankOthers, 0, 1000, 3),
     joker: {
-      enabled: !!joker.enabled,
+      enabled: !!joker.enabled && !bet.enabled, // joker et pari sont exclusifs (le joker ne multiplie pas une mise)
       multiplier: toNum(joker.multiplier, 1, 10, 2),
       count: toInt(joker.count, 1, 20, 1),
       scope: joker.scope === 'epreuve' ? 'epreuve' : 'scenario'
