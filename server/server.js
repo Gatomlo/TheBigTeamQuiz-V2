@@ -1058,6 +1058,8 @@ let rehearsalMode = false; // mode repetition : aucune partie n'est ecrite dans 
 // Petites statistiques accumulees pendant la partie en cours, pour enrichir
 // le recap affiche a la cloture (voir close-game) au-dela du simple classement.
 let sessionStats = { fastestBuzz: null, correctCounts: {} }; // fastestBuzz: { team, ms } | null ; correctCounts: { teamName: nombre de bonnes reponses }
+// Toute bonne reponse de la partie compte (buzzer, QCM, directe), quel que soit le mode de jeu.
+function countCorrect(team, n = 1) { sessionStats.correctCounts[team] = (sessionStats.correctCounts[team] || 0) + n; }
 function resetSessionStats() {
   sessionStats = { fastestBuzz: null, correctCounts: {} };
 }
@@ -1550,6 +1552,8 @@ function undoLastAuto() {
   lastAutoUndo = null;
   if (!u || !u.deltas || u.key !== game.epreuveIndex + '-' + game.questionIndex) return false;
   Object.keys(u.deltas).forEach((t) => { if (teams.includes(t)) teamScores[t] = (teamScores[t] || 0) - u.deltas[t]; });
+  // Les bonnes reponses annulees ne comptent plus dans le classement final.
+  Object.keys(game.mode.correctCount).forEach((t) => { countCorrect(t, (u.mode.correctCount[t] || 0) - game.mode.correctCount[t]); });
   game.mode = u.mode;
   game.q = u.q;
   game.validations = u.validations;
@@ -1601,6 +1605,7 @@ function scoreCorrect(team, info, opts) {
   fireFx('correct', { team });
   if (bonus) fireFx('bet-won', { team });
   game.mode.correctCount[team] = (game.mode.correctCount[team] || 0) + 1;
+  countCorrect(team);
   if (bonus) game.mode.betNet[team] = (game.mode.betNet[team] || 0) + bonus;
   q.correct.push(team);
   q.awarded[team] = (q.awarded[team] || 0) + applied;
@@ -2594,7 +2599,7 @@ io.on('connection', (socket) => {
     round = freshRound();
     if (resolvedTeam) {
       round.lastResult = { team: resolvedTeam, correct: true, points: awarded, ts: Date.now() };
-      sessionStats.correctCounts[resolvedTeam] = (sessionStats.correctCounts[resolvedTeam] || 0) + 1;
+      if (!auto) countCorrect(resolvedTeam); // sinon deja compte par scoreCorrect
     }
     // Bonne reponse : la question est terminee, pas de reprise de la musique/du minuteur.
     game.mediaPlaying = false;
@@ -2972,6 +2977,8 @@ io.on('connection', (socket) => {
       return;
     }
     const awarded = correct ? (typeof points === 'number' ? points : info.defaultPoints) : 0;
+    const wasCorrect = !!game.validations[team] && game.validations[team].status === 'correct';
+    if (!!correct !== wasCorrect) countCorrect(team, correct ? 1 : -1);
     game.validations[team] = { status: correct ? 'correct' : 'wrong', points: awarded };
     if (correct) {
       teamScores[team] = (teamScores[team] || 0) + awarded;

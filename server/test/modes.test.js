@@ -432,3 +432,20 @@ test('pari : une bonne reponse ne rapporte que la mise ; sans mise, aucun point'
   await until(ctl, (s) => s.game.validations.A && s.game.validations.B, 'validations');
   assert.deepEqual([ctl.latest.teamScores.A, ctl.latest.teamScores.B], [30, 20]); // A : +10 (mise seule) ; B sans mise : 0
 });
+
+test('classement final : les bonnes reponses QCM comptent (et les annulations les retirent)', async () => {
+  await setup({ mode_settings: { mode: 'allfriends' }, questions: [qcm('Q1'), qcm('Q2'), qcm('Q3')] });
+  ctl.emit('close-game'); // repart de compteurs vides
+  await until(ctl, (s) => !s.game.hasScenario, 'remise a zero');
+  await setup({ mode_settings: { mode: 'allfriends' }, questions: [qcm('Q1'), qcm('Q2'), qcm('Q3')] });
+  for (let i = 0; i < 3; i++) {
+    if (i) { ctl.emit('next-question'); await until(ctl, (s) => s.game.current.questionIndex === i, 'question ' + i); }
+    answer('A', 1);
+    await until(ctl, (s) => s.game.validations.A, 'A');
+  }
+  ctl.emit('undo-auto');
+  await until(ctl, (s) => !s.game.validations.A, 'annule');
+  ctl.emit('close-game');
+  const s = await until(ctl, (st) => st.scoreboardVisible && st.scoreboardVisible.type === 'closing', 'classement final');
+  assert.ok(s.scoreboardVisible.statLines.some((l) => l.endsWith('A (2)')), JSON.stringify(s.scoreboardVisible.statLines));
+});
