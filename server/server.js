@@ -2707,8 +2707,21 @@ io.on('connection', (socket) => {
   // Envoye par l'ecran gestionnaire pour cloturer explicitement la partie : archive
   // dans l'historique, vide les equipes (nouvelle partie a venir) et affiche le
   // classement final sur le display avec le message de fin.
-  socket.on('close-game', () => {
-    if (closeGameNow()) { game.auto = null; clearAutoTimer(); broadcastState(); }
+  socket.on('close-game', (ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    if (teams.length === 0 && !game.scenario) { reply({ ok: false }); return; }
+    game.auto = null;
+    clearAutoTimer();
+    if (game.scenario) showEpreuveMenu();
+    const archived = closeGameNow();
+    // Retour a l'accueil : le scenario est decharge, le gestionnaire invite a en choisir un.
+    clearVote();
+    game.scenario = null;
+    game.epreuveIndex = 0;
+    game.questionIndex = 0;
+    game.playedEpreuveIds = [];
+    broadcastState();
+    reply({ ok: true, archived });
   });
 
   // Envoye par l'ecran gestionnaire pour revenir au menu de choix des epreuves

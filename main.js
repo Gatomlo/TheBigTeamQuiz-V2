@@ -2350,8 +2350,12 @@ if(APP_MODE === 'control'){
 }
 
 $( "#closeGameButton" ).on( "click", function(){
-  confirmAction('Clôturer la partie ? Le classement final sera enregistré dans l\'historique et affiché sur le display, puis les équipes seront effacées.', function(){
-    if(buzzSocket) buzzSocket.emit('close-game');
+  confirmAction('Clôturer la partie ? Le classement final sera enregistré dans l\'historique et affiché sur le display, puis les équipes seront effacées et vous reviendrez à l\'accueil.', function(){
+    if(!buzzSocket || !buzzSocket.connected){ showToast('Serveur injoignable : la partie n\'est pas clôturée.', 'error'); return; }
+    buzzSocket.emit('close-game', function(res){
+      if(!res || !res.ok) showToast('Rien à clôturer : aucune partie en cours.', 'error');
+      else showToast(res.archived ? 'Partie clôturée : classement final affiché sur l\'écran géant. Choisissez un scénario pour recommencer.' : 'Partie clôturée (aucune équipe, rien à enregistrer).', 'success');
+    });
   });
 });
 
