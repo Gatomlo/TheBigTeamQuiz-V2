@@ -423,6 +423,21 @@ function applyMediaOwnership(state){
   $('video, audio').prop('muted', displayConnected);
 }
 
+// Les echeances sont exprimees avec l'horloge du serveur : on les ramene a celle de cet appareil, sinon les
+// decomptes different d'un ecran a l'autre des que les horloges ne sont pas parfaitement reglees.
+function toLocalClock(state){
+  if(!state || !state.serverNow) return state;
+  var offset = Date.now() - state.serverNow;
+  var shift = function(o, keys){ if(o) keys.forEach(function(k){ if(o[k]) o[k] += offset; }); };
+  var game = state.game || {};
+  shift(state.round, ['answerDeadlineAt', 'reflectionEndsAt']);
+  shift(state.vote, ['endsAt']);
+  shift(state.displayMessage, ['countdownEndsAt']);
+  shift(game.auto, ['endsAt', 'nextAt']);
+  shift(game.current && game.current.mode, ['decisionEndsAt', 'revealAt']);
+  return state;
+}
+
 // Cet ecran est-il celui qui doit reellement jouer le son (et donc etre mis
 // en pause quand une equipe buzze) ? Oui si c'est l'affichage, ou si c'est le
 // gestionnaire utilise seul (aucun ecran d'affichage connecte).
@@ -1687,7 +1702,7 @@ function loadBuzzClient(){
     console.warn('Serveur de buzz injoignable : '+BUZZ_SERVER_URL, err.message);
   });
   buzzSocket.on('state', function(state){
-    handleBuzzState(state);
+    handleBuzzState(toLocalClock(state));
   });
   buzzSocket.on('fx', onFxEvent);
   buzzSocket.on('embed-error', function(d){ if(APP_MODE === 'control') embedErrorToast(d && d.code); });

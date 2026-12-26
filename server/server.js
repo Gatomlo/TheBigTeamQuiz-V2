@@ -2218,6 +2218,7 @@ function scoresHiddenNow() {
 function currentState(includeSecret, forDisplay) {
   const hide = !includeSecret && scoresHiddenNow();
   return {
+    serverNow: Date.now(),
     teams, teamScores: hide ? {} : teamScores, scoresHidden: hide,
     resume: includeSecret ? resumeInfo() : null, teamSounds, config, round, qrVisible, scoreboardVisible, displayMessage,
     displayConnected: displayClientCount > 0,

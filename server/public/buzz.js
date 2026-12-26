@@ -200,8 +200,24 @@ function initCreateSoundPicker() {
 }
 initCreateSoundPicker();
 
+// Les echeances sont exprimees avec l'horloge du serveur : on les ramene a celle de cet appareil, sinon les
+// decomptes different d'un ecran a l'autre des que les horloges ne sont pas parfaitement reglees.
+function toLocalClock(state){
+  if(!state || !state.serverNow) return state;
+  var offset = Date.now() - state.serverNow;
+  var shift = function(o, keys){ if(o) keys.forEach(function(k){ if(o[k]) o[k] += offset; }); };
+  var game = state.game || {};
+  shift(state.round, ['answerDeadlineAt', 'reflectionEndsAt']);
+  shift(state.vote, ['endsAt']);
+  shift(state.displayMessage, ['countdownEndsAt']);
+  shift(game.auto, ['endsAt', 'nextAt']);
+  shift(game.current && game.current.mode, ['decisionEndsAt', 'revealAt']);
+  return state;
+}
+
 socket.on('state', (state) => {
   const wasHoldingFloor = iHoldTheFloor;
+  toLocalClock(state);
   latestState = state;
   stateReceived = true;
   syncPhoneMusic(state);
