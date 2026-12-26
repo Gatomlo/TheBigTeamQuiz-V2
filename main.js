@@ -3815,7 +3815,7 @@ function renderScenarioSteps(){
  '<label class="atStepPts" title="Durée prévue dans ce scénario (minutes). Vide = estimation automatique.">min <input type="number" min="1" max="600" class="form-control form-control-sm" value="' + (step.duration_override || '') + '" placeholder="' + Math.max(1, Math.round(estimateMinutes(e, { pick_count: step.pick_count }))) + '" data-dur aria-label="Durée prévue en minutes"></label>' +
       '<label class="atStepPts" title="Pioche : ne jouer que N questions tirées au hasard à chaque partie. Vide = toutes.">🎲 <input type="number" min="1" max="500" class="form-control form-control-sm" value="' + (step.pick_count || '') + '" placeholder="tout" data-pick aria-label="Nombre de questions tirées au hasard"></label>' +
       '<label class="atStepPts">pts <input type="number" min="1" class="form-control form-control-sm" value="' + stepPoints(step, e) + '" data-pts aria-label="Points par question"></label>' +
-      '<span class="atActs">' + (group ? '' : '<button type="button" data-vote aria-label="Proposer au vote" title="Transformer en étape de vote (ajouter des options)">🗳</button>') + '<button type="button" data-modes aria-label="Mode de jeu" title="Mode de jeu pour ce scénario" aria-expanded="' + (step._modesOpen ? 'true' : 'false') + '">🎮</button><button type="button" data-up aria-label="Monter">↑</button><button type="button" data-down aria-label="Descendre">↓</button><button type="button" data-rm aria-label="Retirer du scénario">✕</button></span></li>' +
+      '<span class="atActs">' + (group ? '' : '<button type="button" data-vote aria-label="Proposer au vote" title="Transformer en étape de vote (ajouter des options)">🗳</button>') + '<button type="button" data-open aria-label="Voir les questions" title="Voir / modifier les questions de l\'épreuve">📝</button><button type="button" data-modes aria-label="Mode de jeu" title="Mode de jeu pour ce scénario" aria-expanded="' + (step._modesOpen ? 'true' : 'false') + '">🎮</button><button type="button" data-up aria-label="Monter">↑</button><button type="button" data-down aria-label="Descendre">↓</button><button type="button" data-rm aria-label="Retirer du scénario">✕</button></span></li>' +
       (step._modesOpen ? '<li class="atStepModes" data-index="' + i + '"><div class="atHelp">Réglages de « ' + escapeHtml(e.name) + ' » <b>pour ce scénario uniquement</b> (l\'épreuve elle-même n\'est pas modifiée).</div>' + modeFormHtml() +
         '<button type="button" class="atBtn atSm" data-modes-reset' + (step.mode_override ? '' : ' disabled') + '>Revenir aux réglages de l\'épreuve</button></li>' : '') + link;
   }).join('');
@@ -4181,7 +4181,34 @@ function atShowTab(tab){
   if(tab === 'sc') renderScenarioView();
   else renderEpreuvesList();
 }
+// ---- Aller voir les questions d'une epreuve depuis le deroule, puis revenir au scenario au meme endroit ----
+var atReturn = null; // { scenarioId, scroll }
+function atClearReturn(){ atReturn = null; $('#atBackToSc').prop('hidden', true); }
+$('#atScOrder').on('click', '[data-open]', function(){
+  var step = chosenEpreuvesForScenario[stepIndex(this)], scenario = curScenario();
+  if(!step || !scenario) return;
+  var scroll = $('#atelierModal .atBody').scrollTop();
+  atFlush().then(function(){
+    atReturn = { scenarioId: scenario.id, scroll: scroll };
+    $('#atBackToSc').text('← Retour à « ' + scenario.name + ' »').prop('hidden', false);
+    selectEpreuve(step.epreuve_id);
+    atShowTab('ep');
+    $('#atelierModal .atBody').scrollTop(0);
+  });
+});
+$('#atBackToSc').on('click', function(){
+  var back = atReturn; if(!back) return;
+  atClearReturn();
+  atFlush().then(function(){
+    selectScenario(back.scenarioId);
+    atShowTab('sc');
+    $('#atelierModal .atBody').scrollTop(back.scroll);
+  });
+});
+$('#atelierModal').on('hidden.bs.modal', atClearReturn);
+
 $('.atTab').on('click', function(){
+  atClearReturn();
   var tab = $(this).attr('data-tab');
   atFlush().then(function(){ atShowTab(tab); });
 });

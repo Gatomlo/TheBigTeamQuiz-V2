@@ -19,6 +19,8 @@ Outil de quiz en direct pour team building (Team Building du Phoenix) : l'animat
 
 - Annulation dans l'éditeur de scénario (`#atScUndo`, Ctrl+Z) : pile `atScHistory` en mémoire du navigateur, alimentée par `onScenarioChanged` (l'enregistrement reste automatique).
 
+- Bouton 📝 d'une étape : ouvre l'épreuve dans l'onglet Épreuves, `#atBackToSc` ramène au scénario (`atReturn`).
+
 - Étapes de vote : entrées de `scenario_epreuves` contiguës de même `vote_group` (`vote_last`) ; au chargement chaque entrée reçoit un `id` propre (`epreuveId` = l'épreuve). `pendingStep/startStepVote` (`server/server.js`), éditeur `scenarioBlocks` (`main.js`). Vote réservé aux derniers : `vote.voters`. Détails : `server/README.md`. Test : `server/test/votestep.test.js`.
 
 - Plein écran automatique (smartphone/tablette, `pointer: coarse` uniquement ; pas sur le display) : activé au lancement du scénario (clic « Lancer » côté gestionnaire) ou au premier appui une fois la partie démarrée (téléphone, ou page rechargée en cours de partie), une tentative par chargement. Réglage `localStorage.autoFullscreen` ('0' = désactivé) : case dans la barre latérale (gestionnaire) ou ⚙ Réglages (téléphone). Indisponible sur iPhone Safari (API absente).

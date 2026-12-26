@@ -2176,3 +2176,5 @@ body.mode-control .epGroup button{ border:1px solid rgba(241,228,200,.4); backgr
 body.mode-control .ep.epOption{ margin-left:12px; width:calc(100% - 12px); }
 body.mode-control .ep.epSkipped{ opacity:.45; }
 body.mode-control .epname small{ display:block; font-size:11px; opacity:.75; }
+
+#atelierModal #atBackToSc{ max-width:40vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-right:12px; }
