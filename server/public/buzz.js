@@ -13,8 +13,20 @@ socket.on('connect', () => {
 // Le serveur doit connaitre notre equipe pour nous envoyer nos points meme quand les scores sont masques.
 let watchedTeam = null;
 function watchMyTeam() {
-  if (myTeam && myTeam !== watchedTeam) { watchedTeam = myTeam; socket.emit('watch-team', myTeam); }
+  if (myTeam !== watchedTeam) { watchedTeam = myTeam; socket.emit('watch-team', myTeam || ''); }
 }
+
+// Avertissement (non bloquant : le buzzer reste accessible), une fois par equipe.
+let multiPhoneSeen = null;
+function renderMultiPhoneNotice() {
+  const box = document.getElementById('multiPhoneNotice');
+  if (latestState.teamPhones > 1 && multiPhoneSeen !== myTeam) box.hidden = false;
+  if (!myTeam) { box.hidden = true; multiPhoneSeen = null; }
+}
+document.getElementById('multiPhoneOkButton').addEventListener('click', () => {
+  multiPhoneSeen = myTeam;
+  document.getElementById('multiPhoneNotice').hidden = true;
+});
 
 let myTeam = localStorage.getItem('buzzTeam') || null;
 let latestState = {
@@ -285,6 +297,8 @@ changeTeamLink.addEventListener('click', (e) => {
   e.preventDefault();
   myTeam = null;
   localStorage.removeItem('buzzTeam');
+  watchMyTeam();
+  renderMultiPhoneNotice();
   render();
 });
 
@@ -401,6 +415,8 @@ function render() {
   }
   if (!teamStillExists) {
     myTeam = null;
+    watchMyTeam();
+    renderMultiPhoneNotice();
     teamPicker.hidden = false;
     buzzScreen.hidden = true;
     if (joinChoice.hidden && createForm.hidden && joinList.hidden) showJoinChoice();
@@ -411,6 +427,7 @@ function render() {
   teamPicker.hidden = true;
   buzzScreen.hidden = false;
   currentTeamLabel.textContent = myTeam;
+  renderMultiPhoneNotice();
   scoreButton.textContent = myScore() + ' point' + (myScore() > 1 ? 's' : '') +
     (latestState.scoresHidden ? ' · 🔒 classement masqué' : ' · voir le classement');
   if (!scoreboardOverlay.hidden) renderScoreboard();

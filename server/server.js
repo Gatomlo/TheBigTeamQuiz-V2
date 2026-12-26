@@ -2282,6 +2282,10 @@ function broadcastState() {
   const full = currentState(true);
   const redacted = currentState(false); // display et telephones : sans scores du vote cache, sans reponses ni choix secrets
   const forDisplay = currentState(false, true); // idem + note de l'animateur de la question revelee
+  const phonesByTeam = {};
+  for (const [id, s] of io.sockets.sockets) {
+    if (socketRoles.get(id) === 'phone' && s.data.team) phonesByTeam[s.data.team] = (phonesByTeam[s.data.team] || 0) + 1;
+  }
   for (const [id, s] of io.sockets.sockets) {
     const role = socketRoles.get(id);
     let view = role === 'control' && s.data.isManager() ? full : (role === 'display' ? forDisplay : redacted);
@@ -2290,6 +2294,8 @@ function broadcastState() {
     if (view === redacted && redacted.scoresHidden && teams.includes(mine)) {
       view = Object.assign({}, redacted, { teamScores: { [mine]: teamScores[mine] || 0 } });
     }
+    // Plusieurs telephones sur la meme equipe : chacun en est prevenu (seule la premiere action compte).
+    if (role === 'phone' && phonesByTeam[mine] > 1) view = Object.assign({}, view, { teamPhones: phonesByTeam[mine] });
     s.emit('state', view);
   }
 }
