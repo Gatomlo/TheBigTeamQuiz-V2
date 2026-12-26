@@ -1739,6 +1739,7 @@ body.mode-control .questionEmbedHost.isVideo{left:auto;right:16px;top:auto;botto
 #atelierModal .atCheck{ display:flex; gap:8px; align-items:center; font-size:13px; }
 
 #atelierModal .atBtn{ border:1px solid var(--line); background:var(--surface-2); color:var(--fg); padding:6px 12px; border-radius:8px; font-weight:600; font-size:13px; cursor:pointer; }
+#atelierModal .atBtn:disabled{ opacity:.45; cursor:default; }
 #atelierModal .atBtn:hover{ border-color:var(--teal); }
 #atelierModal .atBtn.atPri{ background:var(--pb); border-color:var(--pb); color:#1B1410; }
 #atelierModal .atBtn.atSm{ padding:3px 9px; font-size:12px; }

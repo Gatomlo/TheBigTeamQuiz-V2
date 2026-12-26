@@ -3658,15 +3658,22 @@ function selectScenario(id){
   $('#atScEmptyAll').prop('hidden', !!scenario);
   renderScenarioSelect();
   atScLeft('cards');
-  if(!scenario){ renderScenarioCards(); renderScenarioLibrary(); return; }
+  if(!scenario){ renderScenarioCards(); renderScenarioLibrary(); renderScenarioUndo(); return; }
+  fillScenarioEditor(scenario);
+  // L'historique d'annulation est conserve tant que le scenario n'a pas ete modifie ailleurs (import, corbeille...).
+  var now = JSON.stringify(scenarioPayload()), h = atScHistory[scenario.id];
+  if(!h || h.last !== now) atScHistory[scenario.id] = { stack: [], last: now, key: '', at: 0 };
+  renderScenarioUndo();
+}
+function fillScenarioEditor(scenario){
+  chosenEpreuvesForScenario = scenario.epreuves.map(function(se){
+    return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override, mode_override: se.mode_override || null, duration_override: se.duration_override || null, pick_count: se.pick_count || null, vote_group: se.vote_group || null, vote_last: !!se.vote_last };
+  });
   $('#scenarioNameInput').val(scenario.name);
   $('#scenarioDescriptionInput').val(scenario.description || '');
   $('#scenarioShowMenuOnDisplayInput').prop('checked', scenario.show_menu_on_display !== 0);
   fillScenarioVoteForm(scenario.vote_settings);
   fillScenarioFxForm(scenario.fx_rules);
-  chosenEpreuvesForScenario = scenario.epreuves.map(function(se){
-    return { epreuve_id: se.epreuve_id, response_type_override: se.response_type_override, default_points_override: se.default_points_override, mode_override: se.mode_override || null, duration_override: se.duration_override || null, pick_count: se.pick_count || null, vote_group: se.vote_group || null, vote_last: !!se.vote_last };
-  });
   atScTargetGroup = null;
   renderScenarioView();
 }
@@ -4051,9 +4058,48 @@ function scenarioPayload(){
       return { epreuve_id: s.epreuve_id, response_type_override: s.response_type_override, default_points_override: s.default_points_override, mode_override: s.mode_override || null, duration_override: s.duration_override || null, pick_count: s.pick_count || null, vote_group: s.vote_group || null, vote_last: !!s.vote_last };
     }) };
 }
+// ---- Annuler : etats precedents de chaque scenario, le temps de la session ----
+var atScHistory = {};
+function recordScenarioHistory(id, payload){
+  var h = atScHistory[id], now = JSON.stringify(payload);
+  if(!h || h.last === now) return;
+  var before = JSON.parse(h.last);
+  var key = Object.keys(payload).filter(function(k){ return JSON.stringify(payload[k]) !== JSON.stringify(before[k]); }).join();
+  // La frappe dans le nom ou le descriptif ne compte que pour une seule annulation.
+  if(!(/^(name|description)$/.test(key) && key === h.key && Date.now() - h.at < 1500)){
+    h.stack.push(h.last);
+    if(h.stack.length > 100) h.stack.shift();
+  }
+  h.last = now; h.key = key; h.at = Date.now();
+}
+function renderScenarioUndo(){
+  var h = atScHistory[currentScenarioId];
+  $('#atScUndo').prop('disabled', !(h && h.stack.length));
+}
+function undoScenarioChange(){
+  var scenario = curScenario(); if(!scenario) return;
+  var h = atScHistory[scenario.id]; if(!h || !h.stack.length) return;
+  var previous = JSON.parse(h.stack.pop());
+  previous.epreuves = previous.epreuves.filter(function(s){ return epreuveById(s.epreuve_id); });
+  previous.show_menu_on_display = previous.show_menu_on_display ? 1 : 0;
+  $.extend(scenario, previous);
+  fillScenarioEditor(scenario);
+  renderScenarioSelect();
+  h.last = JSON.stringify(scenarioPayload()); h.key = '';
+  onScenarioChanged(); // meme etat que h.last : enregistre sans nouvel historique
+}
+$('#atScUndo').on('click', undoScenarioChange);
+$(document).on('keydown', function(e){
+  if(!(e.ctrlKey || e.metaKey) || e.shiftKey || String(e.key).toLowerCase() !== 'z') return;
+  if($(e.target).is('input:not([type=checkbox]):not([type=radio]), textarea') || !$('#atScUndo').is(':visible')) return;
+  e.preventDefault(); undoScenarioChange();
+});
+
 function onScenarioChanged(){
   var scenario = curScenario(); if(!scenario) return;
   var payload = scenarioPayload();
+  recordScenarioHistory(scenario.id, payload);
+  renderScenarioUndo();
   scenario.name = payload.name;
   scenario.description = payload.description;
   scenario.show_menu_on_display = payload.show_menu_on_display ? 1 : 0;
