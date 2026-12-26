@@ -924,10 +924,18 @@ autoFullscreenInput.addEventListener('change', () => {
 socket.on('fx', (p) => {
   if (!p || !myTeam) return;
   try {
-    if (p.caption || p.animation) {
+    if (p.media || p.caption || p.animation) {
       const box = document.createElement('div');
       box.className = 'phoneFx';
-      box.textContent = p.caption || '✨';
+      if (p.media) {
+        const el = document.createElement(p.mediaType === 'video' ? 'video' : 'img');
+        if (p.mediaType === 'video') { el.muted = true; el.autoplay = true; el.loop = true; el.setAttribute('playsinline', ''); }
+        else el.alt = '';
+        el.src = /^\//.test(p.media) ? BASE_PATH + p.media : p.media;
+        box.appendChild(el);
+      }
+      const label = p.caption || (p.media ? '' : '✨');
+      if (label) box.appendChild(document.createTextNode(label));
       document.body.appendChild(box);
       setTimeout(() => box.classList.add('out'), Math.max(600, Math.min(4000, p.duration || 2500)));
       setTimeout(() => box.remove(), Math.max(1000, Math.min(4500, (p.duration || 2500) + 500)));
