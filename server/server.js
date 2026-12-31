@@ -1871,7 +1871,7 @@ function clearAnswerRevealTimer() {
 }
 function canRevealAnswer() {
   const info = currentQuestionInfo(), q = game.q;
-  return !!(info && q && info.responseType === 'qcm' && game.epreuveStarted && q.phase === 'play' && !q.answerRevealed
+  return !!(info && q && info.responseType === 'qcm' && game.epreuveStarted && q.phase === 'play' && !q.answerRevealed && !q.awaitingMedia
     && typeof info.question.qcm_correct_index === 'number');
 }
 function revealAnswer() {
@@ -1903,6 +1903,7 @@ function openCurrentQuestion() {
   clearAnswerDeadlineTimer();
   clearReflectionTimer();
   clearDecisionTimer();
+  clearMediaHoldTimer();
   lastAutoUndo = null;
   game.q = freshQuestionState();
   const info = currentQuestionInfo();
@@ -1911,6 +1912,48 @@ function openCurrentQuestion() {
     return;
   }
   beginQuestionPlay(info);
+}
+
+// Question avec piste : rien n'est devoile aux equipes (enonce, choix, buzzers, decompte) tant que la musique
+// ne joue pas reellement (media-started), ou au pire apres MEDIA_HOLD_MS si aucun ecran ne peut la jouer.
+const MEDIA_HOLD_MS = 10000;
+let mediaHoldTimer = null;
+function clearMediaHoldTimer() { if (mediaHoldTimer) { clearTimeout(mediaHoldTimer); mediaHoldTimer = null; } }
+function hasMedia(q) { return !!(q && (q.audio_path || q.video_path || q.media_url)); }
+function mediaPending() { return !!(game.q && game.q.awaitingMedia); }
+function armMediaHold(q) {
+  clearMediaHoldTimer();
+  mediaHoldTimer = setTimeout(() => {
+    mediaHoldTimer = null;
+    if (game.q !== q) return;
+    if (gamePaused()) { armMediaHold(q); return; }
+    if (releaseMedia()) broadcastState();
+  }, MEDIA_HOLD_MS);
+}
+// La piste joue (ou on renonce a l'attendre) : la question est devoilee et le temps commence.
+function releaseMedia() {
+  if (!mediaPending()) return false;
+  clearMediaHoldTimer();
+  game.q.awaitingMedia = false;
+  game.q.openedAt = Date.now();
+  if (round.open) round.startedAt = Date.now();
+  if (round.awaitingMediaStart && !round.activeTeam) resumeReflectionTimer();
+  startQuestionClock(currentQuestionInfo());
+  return true;
+}
+// Temps de reponse d'un QCM ; sans bonne reponse enregistree, le scenario autonome enchaine seul.
+function startQuestionClock(info) {
+  if (!info || info.responseType === 'buzzer') return;
+  if (info.responseType === 'qcm' && info.timerEnabled && info.timerSeconds > 0) {
+    const q = game.q;
+    clearAnswerRevealTimer();
+    q.answerEndsAt = Date.now() + info.timerSeconds * 1000; // pour le decompte affiche aux equipes
+    answerTimeoutTimer = setTimeout(() => { // fin du temps : la bonne reponse est revelee
+      answerTimeoutTimer = null;
+      if (game.q === q && revealAnswer()) broadcastState();
+    }, info.timerSeconds * 1000);
+  }
+  autoGuardMissingAnswer(info);
 }
 
 // Ouvre reellement la question : piste audio/video, manche de buzz, minuteur.
@@ -1924,37 +1967,25 @@ function beginQuestionPlay(info) {
     round.startedAt = Date.now();
     if (info.timerEnabled && info.timerSeconds > 0) {
       const ms = info.timerSeconds * 1000;
-      const hasMedia = !!(info.question && (info.question.audio_path || info.question.video_path || info.question.media_url));
-      if (hasMedia) {
+      if (hasMedia(info.question)) {
         // Le chargement et le demarrage d'une piste prennent 1 a 2 s : demarrer le decompte tout de suite
         // le decalait par rapport a la musique (30 s de decompte pour une piste arrivee a 28 s). On le
         // garde donc "en pause" a sa duree pleine jusqu'a ce que l'ecran qui joue le son signale que la
-        // lecture a vraiment commence (media-started), ou, au pire, 5 s apres (aucun ecran n'a pu jouer).
+        // lecture a vraiment commence (voir releaseMedia).
         round.reflectionRemainingMs = ms;
         round.awaitingMediaStart = true;
-        mediaStartFallbackTimer = setTimeout(() => {
-          mediaStartFallbackTimer = null;
-          if (round.awaitingMediaStart && !round.activeTeam && game.mediaPlaying) {
-            resumeReflectionTimer();
-            broadcastState();
-          }
-        }, 5000);
       } else {
         startReflectionTimer(ms);
       }
     }
   } else {
     round = freshRound(); // non utilise pour qcm/direct, garde l'etat propre
-    if (info && info.responseType === 'qcm' && info.timerEnabled && info.timerSeconds > 0) {
-      const q = game.q;
-      clearAnswerRevealTimer();
-      q.answerEndsAt = Date.now() + info.timerSeconds * 1000; // pour le decompte affiche aux equipes
-      answerTimeoutTimer = setTimeout(() => { // fin du temps : la bonne reponse est revelee
-        answerTimeoutTimer = null;
-        if (game.q === q && revealAnswer()) broadcastState();
-      }, info.timerSeconds * 1000);
-    }
-    autoGuardMissingAnswer(info);
+  }
+  if (info && hasMedia(info.question)) {
+    game.q.awaitingMedia = true;
+    armMediaHold(game.q);
+  } else {
+    startQuestionClock(info);
   }
 }
 
@@ -2165,6 +2196,7 @@ function showEpreuveMenu() {
   settleQuestion();
   game.q = null;
   clearDecisionTimer();
+  clearMediaHoldTimer();
   game.menuVisible = true;
   game.epreuveStarted = false;
   game.answers = {};
@@ -2212,6 +2244,7 @@ function currentForClient(includeSecret, forDisplay) {
       : pub;
     // Epreuve choisie mais pas encore lancee par l'animateur : ni les telephones ni le display ne recoivent la question.
     if (!game.epreuveStarted) question = { id: pub.id, order_index: pub.order_index, teaser: null, text: null, images: [], audio_path: null, video_path: null, qcm_options: null, media_url: null, media_start: null };
+    if (mediaPending()) question = { ...question, text: null, images: [], qcm_options: null };
     rest.hostNote = null;
     if (!autoOn()) rest.epreuveDescription = null; // descriptif de l'epreuve : animateur seulement (affiche aux joueurs en scenario autonome)
   }
@@ -2222,7 +2255,7 @@ function currentForClient(includeSecret, forDisplay) {
     rest.answer = { index: idx, text: (info.question.qcm_options || [])[idx] || '', note: (forDisplay && !(info.modeSettings && info.modeSettings.hideNote)) ? (info.question.host_note || null) : null };
   }
   const answerEndsAt = rq && rq.answerEndsAt && !rq.answerRevealed && !announcing ? rq.answerEndsAt : null;
-  return { ...rest, answerEndsAt, question, mode: buildModeInfo(info, includeSecret) };
+  return { ...rest, answerEndsAt, awaitingMedia: mediaPending(), question, mode: buildModeInfo(info, includeSecret) };
 }
 
 function buildModeInfo(info, includeSecret) {
@@ -2322,6 +2355,7 @@ function restoreSnapshot() {
   if (scenario) {
     const g = d.game;
     Object.assign(game, g, { scenario });
+    if (game.q) game.q.awaitingMedia = false; // minuteur d'attente perdu : la question est deja devoilee
     delete game.scenarioId;
     if (game.q && game.q.phase === 'announce') { game.q.decisionEndsAt = null; game.q.revealAt = null; } // minuteurs perdus : l'animateur revele a la main
   }
@@ -2700,7 +2734,7 @@ io.on('connection', (socket) => {
 
   // Envoye par un telephone joueur (question de type buzzer).
   socket.on('buzz', (team) => {
-    if (!round.open) return;
+    if (!round.open || mediaPending()) return;
     if (typeof team !== 'string' || !teams.includes(team)) return;
     if (round.excludedTeams.includes(team)) return;
     if (!buzzAllowedByMode(team)) return;
@@ -3045,7 +3079,9 @@ io.on('connection', (socket) => {
   socket.on('media-started', () => {
     // Envoye par l'ecran qui joue le son (projecteur, sans connexion, ou gestionnaire) : jamais un telephone.
     if (socketRoles.get(socket.id) !== 'display' && !socket.data.isManager()) return;
-    if (!round.awaitingMediaStart || !game.mediaPlaying || round.activeTeam) return;
+    if (!game.mediaPlaying || round.activeTeam) return;
+    if (releaseMedia()) { broadcastState(); return; }
+    if (!round.awaitingMediaStart) return;
     resumeReflectionTimer();
     broadcastState();
   });
@@ -3129,7 +3165,7 @@ io.on('connection', (socket) => {
   // Envoye par un telephone joueur pour une question qcm/direct : une seule reponse par equipe.
   socket.on('submit-answer', ({ team, value } = {}) => {
     const info = currentQuestionInfo();
-    if (gamePaused() || !info || info.responseType === 'buzzer' || !game.epreuveStarted) return;
+    if (gamePaused() || mediaPending() || !info || info.responseType === 'buzzer' || !game.epreuveStarted) return;
     if (typeof team !== 'string' || !teams.includes(team)) return;
     if (game.answers[team]) return;
     if (game.q && (game.q.phase !== 'play' || game.q.settled || game.q.answerRevealed)) return; // question pas encore revelee, cloturee, ou reponse deja revelee

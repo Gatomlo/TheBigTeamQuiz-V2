@@ -169,6 +169,10 @@ branchement (etat de jeu, evenements) dans `server.js` (`test/modes.test.js`, de
 - **Suppression** : `DELETE /api/scenarios/:id?withEpreuves=1` supprime aussi les épreuves qui ne servent que dans ce scénario, leurs
   questions et leurs médias devenus orphelins (les épreuves utilisées ailleurs sont conservées).
 
+## Questions avec musique ou vidéo
+
+L'énoncé, les choix, les buzzers et le décompte attendent l'évènement `media-started` de l'écran qui joue le son (`current.awaitingMedia`), 10 s au plus. Test : `test/media.test.js`.
+
 ## Étapes de vote et vote réservé aux derniers
 
 - Atelier › Scénarios : le bouton 🗳 d'une étape la transforme en vote ; les options (`scenario_epreuves.vote_group`, `vote_last`) gardent chacune leurs réglages (mode, points, pioche). La même épreuve peut y figurer plusieurs fois avec des modes différents.

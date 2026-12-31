@@ -943,9 +943,13 @@ function destroyEmbed(){
   try { if(e.provider === 'youtube' && e.player && e.player.destroy) e.player.destroy(); else if(e.player && e.player.destroy) e.player.destroy(); } catch(err){}
   $('#questionEmbedHost').removeClass('isVideo vidCover').html('<div id="questionEmbedPlayer"></div>');
 }
+// Le serveur attend que la piste joue pour devoiler la question (ou lancer le decompte du buzzer).
+function awaitsMedia(st){
+  return !!((st.round && st.round.awaitingMediaStart) || (st.game && st.game.current && st.game.current.awaitingMedia));
+}
 function embedReportPlaying(){
   var st = lastBuzzState;
-  if(!buzzSocket || !st || !st.round || !st.round.awaitingMediaStart || !isPrimaryMediaScreen(st)) return;
+  if(!buzzSocket || !st || !awaitsMedia(st) || !isPrimaryMediaScreen(st)) return;
   buzzSocket.emit('media-started');
 }
 function embedMarkReady(e){
@@ -1069,7 +1073,7 @@ $( "#displayAudioUnlockOverlay" ).on( "click", function(){
 // (voir awaitingMediaStart cote serveur) demarre alors, aligne sur la musique et non sur l'ouverture
 // de la question.
 $('#questionAudio, #questionVideo').on('playing', function(){
-  if(!buzzSocket || !lastBuzzState || !lastBuzzState.round || !lastBuzzState.round.awaitingMediaStart) return;
+  if(!buzzSocket || !lastBuzzState || !awaitsMedia(lastBuzzState)) return;
   if(!isPrimaryMediaScreen(lastBuzzState)) return;
   buzzSocket.emit('media-started');
 });
@@ -2116,7 +2120,8 @@ function renderQuestionContent(state){
         ' — Épreuve ' + game.current.stepNumber + '/' + game.current.totalEpreuves
   );
   var announcing = !!(game.current.mode && game.current.mode.phase === 'announce');
-  $('#questionText').text(announcing && APP_MODE === 'display' ? '📣 ' + (game.current.mode.teaser || 'Thème mystère') : (q.text || ''));
+  var waitingMedia = APP_MODE === 'display' && !!game.current.awaitingMedia;
+  $('#questionText').text(waitingMedia ? '🎵 Écoutez bien…' : announcing && APP_MODE === 'display' ? '📣 ' + (game.current.mode.teaser || 'Thème mystère') : (q.text || ''));
   $('#questionText').toggleClass('questionAnnounce', announcing && APP_MODE === 'display');
 
   var $images = $('#questionImages');

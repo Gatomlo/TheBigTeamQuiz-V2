@@ -457,6 +457,14 @@ function render() {
     directAnswerBlock.hidden = true;
     return;
   }
+  if (game && game.current && game.epreuveStarted && game.current.awaitingMedia) {
+    // La question n'apparait qu'au demarrage de la musique.
+    qcmAnswerBlock.hidden = true;
+    directAnswerBlock.hidden = true;
+    buzzerAnswerBlock.hidden = false;
+    setButtonState('waiting', '🎵 La musique arrive… tendez l\'oreille !');
+    return;
+  }
   if (game && game.current && !game.epreuveStarted) {
     // Epreuve choisie mais pas encore lancee : rien n'est devoile, on patiente.
     qcmAnswerBlock.hidden = true;
