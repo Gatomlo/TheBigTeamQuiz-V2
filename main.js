@@ -2098,20 +2098,20 @@ function renderQuestionContent(state){
     lastHostNoteKey = '';
     $('#questionHostNote').prop('hidden', true);
   }
-  // Pastilles de progression des questions de l'epreuve (gestionnaire seulement).
-  if(APP_MODE === 'control'){
+  // Pastilles de progression des questions de l'epreuve (gestionnaire et ecran geant).
+  {
     var segsHtml = '';
     for(var s = 0; s < game.current.totalQuestionsInEpreuve; s++){
       segsHtml += '<i class="' + (s < game.current.questionIndex ? 'done' : (s === game.current.questionIndex ? 'cur' : '')) + '"></i>';
     }
     if($('#questionSegs').data('html') !== segsHtml){ $('#questionSegs').html(segsHtml).data('html', segsHtml); }
+    $('#questionSegs').toggleClass('notStarted', !game.epreuveStarted);
   }
-  // Le numero d'epreuve/question et les fleches de navigation sont reserves
-  // au gestionnaire : sur l'ecran d'affichage (projo), on ne montre que le
-  // nom de l'epreuve, pas sa position dans le scenario.
+  // L'ecran d'affichage montre l'avancement dans l'epreuve (une fois lancee) ; la position de
+  // l'epreuve dans le scenario et les fleches de navigation restent reservees au gestionnaire.
   $('#questionPosition').text(
     APP_MODE === 'display'
-      ? ''
+      ? (game.epreuveStarted ? 'Question ' + (game.current.questionIndex + 1) + ' / ' + game.current.totalQuestionsInEpreuve : '')
       : 'Question ' + (game.current.questionIndex + 1) + '/' + game.current.totalQuestionsInEpreuve +
         ' — Épreuve ' + game.current.stepNumber + '/' + game.current.totalEpreuves
   );
