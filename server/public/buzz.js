@@ -769,7 +769,6 @@ const betRow = document.getElementById('betRow');
 const betChoices = document.getElementById('betChoices');
 const BET_STAKES = [1, 5, 10, 50];
 const betHint = document.getElementById('betHint');
-const confirmDecisionButton = document.getElementById('confirmDecisionButton');
 const decisionStatus = document.getElementById('decisionStatus');
 let decisionKey = null;       // question pour laquelle le choix local est valable
 let decisionJokerOn = false;
@@ -816,14 +815,14 @@ function renderAnnounceBlock(game, mode) {
   announceTeaser.textContent = mode.teaser || 'Thème mystère';
   announceTimer.textContent = mode.decisionEndsAt ? Math.max(0, Math.ceil((mode.decisionEndsAt - Date.now()) / 1000)) + ' s' : '';
   const alreadyDecided = decisionSent || (mode.decidedTeams || []).includes(myTeam);
+  // Joker seul : l'etat vient du serveur (partage entre les telephones d'une meme equipe).
+  if (!s.bet.enabled) decisionJokerOn = (mode.decidedTeams || []).includes(myTeam);
   const out = !!t.eliminated;
-  jokerButton.hidden = !s.joker.enabled || out;
+  jokerButton.hidden = !s.joker.enabled || out || (!t.jokersLeft && !decisionJokerOn);
   const betLocked = s.bet.enabled && alreadyDecided; // le pari est valide au premier appui
-  jokerButton.disabled = !t.jokersLeft;
+  jokerButton.disabled = !t.jokersLeft && !decisionJokerOn;
   jokerButton.classList.toggle('isOn', decisionJokerOn);
-  jokerButton.textContent = t.jokersLeft
-    ? (decisionJokerOn ? '🃏 Joker activé (x' + s.joker.multiplier + ') — toucher pour annuler' : '🃏 Jouer mon joker (x' + s.joker.multiplier + ' les points)')
-    : '🃏 Plus de joker disponible';
+  jokerButton.textContent = decisionJokerOn ? '🃏 Joker activé (x' + s.joker.multiplier + ') — toucher pour annuler' : '🃏 Jouer mon joker (x' + s.joker.multiplier + ' les points)';
   betRow.hidden = !s.bet.enabled || out;
   const max = Math.max(1, score); // sans point : mise gratuite de 1 point
   Array.from(betChoices.children).forEach((btn) => {
@@ -833,14 +832,19 @@ function renderAnnounceBlock(game, mode) {
   });
   betHint.textContent = (score > 0 ? 'Vous avez ' + score + ' point' + (score > 1 ? 's' : '') + '. ' : "Vous n'avez pas encore de points : mise gratuite de 1 point. ") +
     'Juste : vous gagnez la mise. Faux : vous la perdez. Sans pari, aucun point.';
-  confirmDecisionButton.hidden = out || s.bet.enabled;
   if (out) decisionStatus.textContent = 'Votre équipe est éliminée : vous suivez la suite en spectateur.';
   else if (s.bet.enabled) decisionStatus.textContent = alreadyDecided ? 'Pari validé ✓' + (decisionBet ? ' 🎲 ' + decisionBet : '') : 'Touchez votre mise : le pari est validé immédiatement.';
-  else if (alreadyDecided) decisionStatus.textContent = 'Choix enregistré ✓ (modifiable jusqu\'à la révélation de la question)';
-  else decisionStatus.textContent = 'Décidez, puis validez. Sans validation, vous jouez normalement.';
+  else if (decisionJokerOn) decisionStatus.textContent = 'Joker ajouté ✓';
+  else if (!t.jokersLeft) decisionStatus.textContent = 'La question arrive…';
+  else decisionStatus.textContent = 'Sans joker, ne touchez à rien.';
   return true;
 }
-jokerButton.addEventListener('click', () => { decisionJokerOn = !decisionJokerOn; decisionSent = false; render(); });
+jokerButton.addEventListener('click', () => {
+  const mode = latestState.game && latestState.game.current && latestState.game.current.mode;
+  if (mode && mode.settings.bet.enabled) { decisionJokerOn = !decisionJokerOn; decisionSent = false; render(); return; }
+  decisionJokerOn = !decisionJokerOn;
+  sendDecision(0);
+});
 function myScore() { return (latestState.teamScores && latestState.teamScores[myTeam]) || 0; }
 function sendDecision(stake) {
   socket.emit('set-decision', { team: myTeam, joker: decisionJokerOn, bet: stake }, (res) => {
@@ -854,7 +858,6 @@ function sendDecision(stake) {
     }
   });
 }
-confirmDecisionButton.addEventListener('click', () => sendDecision(0));
 
 function setButtonState(state, statusText) {
   buzzButton.disabled = state !== 'ready';

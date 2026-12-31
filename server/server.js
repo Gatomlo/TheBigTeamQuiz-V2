@@ -1797,7 +1797,9 @@ function setDecision(team, payload) {
   const joker = !!(s.joker.enabled && payload.joker && jokersLeft(team, s) > 0);
   const placed = q.decisions[team] && q.decisions[team].bet; // un pari valide ne se modifie plus
   const bet = s.bet.enabled ? (placed || gm.clampBet(payload.bet, teamScores[team] || 0)) : 0;
-  q.decisions[team] = { joker, bet };
+  // Joker seul : pas de validation, un appui l'ajoute, un second le retire.
+  if (!s.bet.enabled && !joker) delete q.decisions[team];
+  else q.decisions[team] = { joker, bet };
   scheduleRevealIfAllDecided(info);
   return { ok: true, decision: { joker, bet } };
 }
@@ -1807,9 +1809,15 @@ function setDecision(team, payload) {
 const UNANIMITY_DELAY_MS = 2000;
 function scheduleRevealIfAllDecided(info) {
   const s = info.modeSettings, q = game.q;
-  if (!s.revealWhenAllDecided || unanimityTimer || !q || q.phase !== 'announce') return;
+  if (!s.revealWhenAllDecided || !q || q.phase !== 'announce') return;
   const alive = teams.filter((t) => !isEliminated(t, s));
-  if (!alive.length || !alive.every((t) => q.decisions[t])) return;
+  // Sans pari, une equipe qui n'a plus de joker n'a rien a choisir : on ne l'attend pas.
+  const all = alive.length && alive.every((t) => q.decisions[t] || (!s.bet.enabled && jokersLeft(t, s) <= 0));
+  if (!all) { // un joker retire pendant le court delai annule la revelation anticipee
+    if (unanimityTimer) { clearTimeout(unanimityTimer); unanimityTimer = null; q.revealAt = null; }
+    return;
+  }
+  if (unanimityTimer) return;
   q.revealAt = Date.now() + UNANIMITY_DELAY_MS;
   unanimityTimer = setTimeout(() => {
     unanimityTimer = null;
@@ -1907,7 +1915,10 @@ function openCurrentQuestion() {
   lastAutoUndo = null;
   game.q = freshQuestionState();
   const info = currentQuestionInfo();
-  if (info && info.modeSettings && gm.needsAnnounce(info.modeSettings)) {
+  // Joker seul et plus aucune equipe n'en a : pas d'annonce, la question arrive directement.
+  const s = info && info.modeSettings;
+  const nothingToChoose = !!s && !s.bet.enabled && teams.length > 0 && teams.every((t) => isEliminated(t, s) || jokersLeft(t, s) <= 0);
+  if (s && gm.needsAnnounce(s) && !nothingToChoose) {
     startAnnounce(info);
     return;
   }

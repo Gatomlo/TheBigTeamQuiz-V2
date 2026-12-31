@@ -1592,7 +1592,7 @@ body.mode-control .panelsRow>.panel,
 body.mode-control .sideCol>.panel{flex:none;max-width:none;width:auto}
 body.mode-control .seg button{white-space:nowrap}
 body.mode-control .ph .columnTitle{min-width:0}
-body.mode-display #questionPosition{ display:block; font-size:clamp(1.4rem, 2.6vw, 2.4rem); font-weight:800; color:#A94B12; text-align:center; }
+body.mode-display #questionPosition{ display:block; font-size:1.15em; font-weight:800; color:#A94B12; text-align:center; }
 @media (prefers-color-scheme:dark){ body.mode-display #questionPosition{ color:#FF934F; } }
 body.mode-display #questionSegs{ display:flex; justify-content:center; gap:6px; margin:6px 0 10px; }
 body.mode-display #questionSegs.notStarted{ display:none; }

@@ -457,3 +457,19 @@ test('QCM chronometre : echeance diffusee aux joueurs, retiree a la revelation',
   ctl.emit('reveal-answer');
   await until(phone, (st) => st.game.current.answer && !st.game.current.answerEndsAt, 'revele');
 });
+
+test('joker : ajout et retrait sans validation, revelation des que les equipes ayant un joker ont clique, puis plus d\'annonce', async () => {
+  await setup({
+    mode_settings: { mode: 'allfriends', joker: { enabled: true, count: 1 }, decisionSeconds: 0 },
+    questions: [qcm('Q1', 1, { teaser: 'T' }), qcm('Q2', 1, { teaser: 'T' })], points: 10
+  });
+  const jokerFor = (team, on) => ack(phone, 'set-decision', { team, joker: on });
+  await jokerFor('A', true);
+  await until(ctl, (s) => s.game.current.mode.decidedTeams.includes('A'), 'A a ajoute');
+  await jokerFor('A', false);
+  await until(ctl, (s) => !s.game.current.mode.decidedTeams.length, 'A a retire');
+  for (const t of ['A', 'B', 'C']) await jokerFor(t, true);
+  await until(ctl, (s) => s.game.current.mode.phase === 'play', 'revelee quand tous ont clique');
+  ctl.emit('next-question');
+  await until(ctl, (s) => s.game.current.questionIndex === 1 && s.game.current.mode.phase === 'play', 'plus de joker : question directe');
+});
