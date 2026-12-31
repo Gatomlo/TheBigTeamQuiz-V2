@@ -1603,6 +1603,8 @@ function renderDisplayAuto(state){
   if(APP_MODE !== 'display') return;
   var auto = state.game && state.game.auto;
   var $o = $('#displayAutoOverlay');
+  $('#displayPauseOverlay').prop('hidden', !(auto && auto.paused));
+  if(auto && auto.paused) $('#displayPauseBy').text((auto.pausedBy ? 'Demandée par ' + auto.pausedBy + '. ' : '') + 'Reprenez depuis un téléphone quand vous êtes prêts.');
   if(!auto || (auto.phase !== 'lobby' && auto.phase !== 'intro')){ $o.prop('hidden', true); return; }
   $o.prop('hidden', false);
   var cur = state.game.current;
@@ -1636,7 +1638,7 @@ function renderAutoControl(state){
   $('#controlMenuHint').prop('hidden', true);
   var labels = { lobby: 'Attente des équipes avant le début', intro: 'Présentation de l\'épreuve · attente des équipes', play: 'Épreuve en cours', recap: 'Bilan de l\'épreuve', vote: 'Vote des équipes pour la suite' };
   var total = (state.teams || []).length;
-  var txt = (labels[auto.phase] || '') + ((auto.phase === 'lobby' || auto.phase === 'intro') ? ' · ' + auto.ready.length + ' / ' + total + ' prêtes' : '') + (auto.paused ? ' · ⏸ en pause' : '');
+  var txt = (labels[auto.phase] || '') + ((auto.phase === 'lobby' || auto.phase === 'intro') ? ' · ' + auto.ready.length + ' / ' + total + ' prêtes' : '') + (auto.paused ? ' · ⏸ en pause' + (auto.pausedBy ? ' (demandée par ' + auto.pausedBy + ')' : '') : '');
   $('#autoPanelStatus').text(txt);
   var left = autoSecondsLeft(auto.endsAt || auto.nextAt);
   $('#autoCountdown').text(auto.paused ? '⏸' : (left !== null ? left + ' s' : ''));

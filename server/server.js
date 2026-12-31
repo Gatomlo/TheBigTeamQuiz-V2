@@ -1786,6 +1786,7 @@ function startAnnounce(info) {
 
 // Enregistre le choix d'une equipe pendant l'annonce : { joker: bool, bet: nombre }. Modifiable jusqu'a la revelation.
 function setDecision(team, payload) {
+  if (gamePaused()) return { ok: false, error: 'Le jeu est en pause.' };
   const info = currentQuestionInfo();
   const q = game.q;
   if (!info || !q || q.phase !== 'announce') return { ok: false, error: 'Les choix ne sont pas ouverts.' };
@@ -2002,6 +2003,7 @@ function closeGameNow() {
 let autoTimer = null;
 let autoPending = null; // { fn, remainingMs } : prochaine etape programmee (reprise apres une pause)
 function clearAutoTimer() { if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; } autoPending = null; }
+function gamePaused() { return !!(game.auto && game.auto.paused); }
 function autoOn() { return !!(game.auto && game.scenario && game.scenario.autopilot); }
 function autoSchedule(ms, fn, field) {
   if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
@@ -2089,10 +2091,72 @@ function autoStart() {
   qrVisible = false; // le display affiche son propre QR code dans l'ecran d'attente
   autoOpenGate('lobby');
 }
+// Pause complete (animateur ou telephone d'une equipe) : etape programmee, temps de reponse, decisions joker/pari,
+// vote et musique sont geles, puis repartent avec le temps qui restait.
+function autoPause(by) {
+  if (!autoOn() || game.auto.paused) return false;
+  const a = game.auto, q = game.q, now = Date.now();
+  const left = (end) => Math.max(0, end - now);
+  const f = { at: now, media: game.mediaPlaying };
+  a.paused = true;
+  a.pausedBy = by || null;
+  if (autoPending && autoPending.field) {
+    autoPending.remainingMs = left(a[autoPending.field] || now);
+    a[autoPending.field] = null;
+  }
+  if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+  if (answerTimeoutTimer && q.answerEndsAt) { f.answerMs = left(q.answerEndsAt); q.answerEndsAt = null; }
+  clearAnswerRevealTimer();
+  if (decisionTimer) { f.decisionMs = left(q.decisionEndsAt); q.decisionEndsAt = null; }
+  if (unanimityTimer) { f.unanimity = true; q.revealAt = null; }
+  clearDecisionTimer();
+  if (vote) {
+    if (voteTimer && vote.endsAt) { f.voteMs = left(vote.endsAt); vote.endsAt = null; }
+    if (voteLaunchTimer) { f.launchMs = left(vote.launchAt); vote.launchAt = null; }
+    clearVoteTimers();
+  }
+  game.mediaPlaying = false;
+  a.frozen = f;
+  return true;
+}
+function autoResume() {
+  if (!autoOn() || !game.auto.paused) return false;
+  const a = game.auto, q = game.q, f = a.frozen || {}, now = Date.now();
+  a.paused = false;
+  a.pausedBy = null;
+  a.frozen = null;
+  // La pause ne compte pas dans le temps de reponse (mode « le temps compte »).
+  if (q && f.at) {
+    q.openedAt += now - f.at;
+    Object.values(game.answers).forEach((r) => { r.ts += now - f.at; });
+  }
+  game.mediaPlaying = !!f.media;
+  if (f.answerMs !== undefined) {
+    q.answerEndsAt = now + f.answerMs;
+    answerTimeoutTimer = setTimeout(() => {
+      answerTimeoutTimer = null;
+      if (game.q === q && revealAnswer()) broadcastState();
+    }, f.answerMs);
+  }
+  if (f.decisionMs !== undefined) {
+    q.decisionEndsAt = now + f.decisionMs;
+    decisionTimer = setTimeout(() => { decisionTimer = null; if (revealQuestion()) broadcastState(); }, f.decisionMs);
+  }
+  if (f.unanimity) { const info = currentQuestionInfo(); if (info) scheduleRevealIfAllDecided(info); }
+  if (vote && f.voteMs !== undefined) {
+    vote.endsAt = now + f.voteMs;
+    voteTimer = setTimeout(() => { closeVote(); broadcastState(); }, f.voteMs);
+  }
+  if (vote && f.launchMs !== undefined) scheduleVoteAutoLaunch(f.launchMs);
+  if (autoPending) autoSchedule(autoPending.remainingMs, autoPending.fn, autoPending.field || 'endsAt');
+  scheduleAnswerRevealIfAllAnswered();
+  autoCheckReady();
+  return true;
+}
 function autoPublic() {
   const a = game.auto;
   if (!a) return null;
-  return { phase: a.phase, ready: Object.keys(a.ready).filter((t) => teams.includes(t) && a.ready[t]), endsAt: a.endsAt, nextAt: a.nextAt, paused: !!a.paused, readyAll: !!a.readyAll, settings: game.scenario && game.scenario.autopilot };
+  return { phase: a.phase, ready: Object.keys(a.ready).filter((t) => teams.includes(t) && a.ready[t]), endsAt: a.endsAt, nextAt: a.nextAt, paused: !!a.paused, pausedBy: a.pausedBy || null, readyAll: !!a.readyAll, settings: game.scenario && game.scenario.autopilot };
 }
 
 // Remet le jeu en mode "menu" : plus aucune question active, l'animateur
@@ -2404,7 +2468,7 @@ function broadcastState() {
 // Evenements Socket.IO que les joueurs (telephones) et le projecteur ont le droit d'emettre : tout le reste est du
 // pilotage de la partie, reserve a l'animateur. Derriere la passerelle, la poignee de main porte le cookie de session
 // de la passerelle, que identify(req) (fourni par attachToServer) transforme en { user, role }.
-const SOCKET_PUBLIC_EVENTS = new Set(['media-started', 'embed-error', 'register-role', 'watch-team', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'set-ready', 'disconnect']);
+const SOCKET_PUBLIC_EVENTS = new Set(['media-started', 'embed-error', 'register-role', 'watch-team', 'create-team', 'buzz', 'cast-vote', 'submit-answer', 'set-decision', 'set-ready', 'player-pause', 'player-resume', 'disconnect']);
 let gatewayIdentify = null;
 
 function registerSocketHandlers() {
@@ -2889,7 +2953,7 @@ io.on('connection', (socket) => {
     if (typeof ack === 'function') ack(result);
   });
   socket.on('cast-vote', ({ team, epreuveId } = {}, ack) => {
-    const ok = !!vote && vote.status === 'open' && typeof team === 'string' && voteVoters().includes(team) && vote.options.includes(epreuveId);
+    const ok = !gamePaused() && !!vote && vote.status === 'open' && typeof team === 'string' && voteVoters().includes(team) && vote.options.includes(epreuveId);
     if (ok) {
       vote.votes[team] = epreuveId;
       if (voteVoters().every((t) => vote.votes[t] !== undefined)) closeVote(); // tous les votants ont vote
@@ -2922,33 +2986,29 @@ io.on('connection', (socket) => {
 
   // ---- Scenario autonome : « Pret ! » des equipes et reprise en main par l'animateur ----
   socket.on('set-ready', ({ team } = {}, ack) => {
-    if (!autoOn() || !['lobby', 'intro'].includes(game.auto.phase)) { if (typeof ack === 'function') ack({ ok: false }); return; }
+    if (!autoOn() || game.auto.paused || !['lobby', 'intro'].includes(game.auto.phase)) { if (typeof ack === 'function') ack({ ok: false }); return; }
     if (typeof team !== 'string' || !teams.includes(team)) { if (typeof ack === 'function') ack({ ok: false }); return; }
     game.auto.ready[team] = true;
     autoCheckReady();
     broadcastState();
     if (typeof ack === 'function') ack({ ok: true });
   });
-  socket.on('auto-pause', () => {
-    if (!autoOn() || game.auto.paused) return;
-    const a = game.auto;
-    a.paused = true;
-    if (autoPending && autoPending.field) {
-      autoPending.remainingMs = Math.max(0, (a[autoPending.field] || Date.now()) - Date.now());
-      a[autoPending.field] = null;
-    }
-    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
-    broadcastState();
+  socket.on('auto-pause', () => { if (autoPause()) broadcastState(); });
+  socket.on('auto-resume', () => { if (autoResume()) broadcastState(); });
+  // Sans animateur : n'importe quelle equipe peut demander une pause, et relancer le jeu.
+  socket.on('player-pause', ({ team } = {}, ack) => {
+    const ok = typeof team === 'string' && teams.includes(team) && autoPause(team);
+    if (ok) broadcastState();
+    if (typeof ack === 'function') ack({ ok });
   });
-  socket.on('auto-resume', () => {
-    if (!autoOn() || !game.auto.paused) return;
-    const a = game.auto;
-    a.paused = false;
-    if (autoPending) autoSchedule(autoPending.remainingMs, autoPending.fn, autoPending.field || 'endsAt');
-    broadcastState();
+  socket.on('player-resume', ({ team } = {}, ack) => {
+    const ok = typeof team === 'string' && teams.includes(team) && autoResume();
+    if (ok) broadcastState();
+    if (typeof ack === 'function') ack({ ok });
   });
   socket.on('auto-skip', () => { // passe l'etape en cours (fin de l'attente, question suivante, epreuve suivante)
     if (!autoOn()) return;
+    autoResume(); // passer l'etape leve aussi la pause
     const a = game.auto;
     if (a.phase === 'vote') {
       if (vote && vote.status === 'open') closeVote(); else launchVoteWinner();
@@ -2957,7 +3017,6 @@ io.on('connection', (socket) => {
       if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
       autoPending = null;
       if (field) a[field] = null;
-      a.paused = false;
       fn();
     } else if (a.phase === 'play' && game.q && game.q.phase === 'announce') {
       revealQuestion();
@@ -2968,6 +3027,7 @@ io.on('connection', (socket) => {
   });
   socket.on('auto-stop', () => { // l'animateur reprend la main : le scenario continue en mode manuel
     if (!game.auto) return;
+    autoResume(); // l'animateur reprend la main sur un jeu qui tourne
     clearAutoTimer();
     if (game.auto.phase === 'vote') clearVote();
     game.auto = null;
@@ -3024,7 +3084,7 @@ io.on('connection', (socket) => {
   // Le lecteur integre (YouTube/Spotify) de l'ecran qui joue le son a echoue : on previent l'animateur.
   socket.on('embed-error', (code) => {
     // Scenario autonome : personne pour corriger, la question dont le media ne demarre pas est zappee (repli).
-    if (socketRoles.get(socket.id) === 'display' && autoOn() && game.auto.phase === 'play' && game.q && game.q.phase === 'play' && !game.q.answerRevealed) {
+    if (socketRoles.get(socket.id) === 'display' && autoOn() && !game.auto.paused && game.auto.phase === 'play' && game.q && game.q.phase === 'play' && !game.q.answerRevealed) {
       const info = currentQuestionInfo();
       if (info && info.question && info.question.media_url) {
         if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
@@ -3069,7 +3129,7 @@ io.on('connection', (socket) => {
   // Envoye par un telephone joueur pour une question qcm/direct : une seule reponse par equipe.
   socket.on('submit-answer', ({ team, value } = {}) => {
     const info = currentQuestionInfo();
-    if (!info || info.responseType === 'buzzer' || !game.epreuveStarted) return;
+    if (gamePaused() || !info || info.responseType === 'buzzer' || !game.epreuveStarted) return;
     if (typeof team !== 'string' || !teams.includes(team)) return;
     if (game.answers[team]) return;
     if (game.q && (game.q.phase !== 'play' || game.q.settled || game.q.answerRevealed)) return; // question pas encore revelee, cloturee, ou reponse deja revelee

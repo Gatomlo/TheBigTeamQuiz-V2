@@ -378,3 +378,7 @@ body.a11yPhone input, body.a11yPhone select { border: 2px solid #000; }
 .betChoice{ font:inherit; font-size:1.3em; font-weight:700; padding:18px 8px; border-radius:14px; border:2px solid #E0701F; background:#FF934F; color:#2A1D15; cursor:pointer; }
 .betChoice.isOn{ background:#4B967D; border-color:#4B967D; color:#fff; }
 .betChoice:disabled:not(.isOn){ background:transparent; border-color:rgba(127,127,127,.4); color:rgba(127,127,127,.8); cursor:not-allowed; }
+
+.playerPauseButton { display: block; margin: 0 auto 10px; padding: 6px 16px; border: 2px solid var(--line); border-radius: 999px; background: none; color: inherit; font-weight: 700; }
+.playerPauseButton[hidden], .pauseOverlay[hidden] { display: none; }
+.pauseOverlay { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; background: #17100B; color: #F1E4C8; }

@@ -432,6 +432,7 @@ function render() {
     (latestState.scoresHidden ? ' · 🔒 classement masqué' : ' · voir le classement');
   if (!scoreboardOverlay.hidden) renderScoreboard();
 
+  renderPause();
   if (renderAutoBlock()) {
     // Scenario autonome : attente « Pret ? » (avant le scenario puis avant chaque epreuve).
     buzzerAnswerBlock.hidden = true;
@@ -523,6 +524,19 @@ function render() {
 // tant que le vote est ouvert. Les boutons ne sont reconstruits que quand le vote
 // change (render() tourne chaque seconde : ne pas perdre un appui en cours).
 // Scenario autonome : invite « Pret ? ». Renvoie true tant qu'elle occupe l'ecran.
+function renderPause() {
+  const auto = latestState.game && latestState.game.auto;
+  document.getElementById('playerPauseButton').hidden = !auto || auto.paused;
+  document.getElementById('pauseOverlay').hidden = !(auto && auto.paused);
+  if (auto && auto.paused) {
+    document.getElementById('pauseBy').textContent = auto.pausedBy
+      ? (auto.pausedBy === myTeam ? 'Pause demandée par votre équipe.' : 'Pause demandée par ' + auto.pausedBy + '.')
+      : "Pause demandée par l'animateur.";
+  }
+}
+document.getElementById('playerPauseButton').addEventListener('click', () => socket.emit('player-pause', { team: myTeam }));
+document.getElementById('playerResumeButton').addEventListener('click', () => socket.emit('player-resume', { team: myTeam }));
+
 function renderAutoBlock() {
   const game = latestState.game;
   const auto = game && game.auto;

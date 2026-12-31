@@ -157,3 +157,35 @@ test('scenario autonome : media en erreur sur le display -> question zappee', as
   ctl.emit('auto-stop');
   await sleep(100);
 });
+
+test('scenario autonome : pause demandee par un telephone (temps gele, saisies refusees, reprise)', async () => {
+  const e = await mkEpreuve('Pause', 'qcm', [qcm('P1', 1)]);
+  const { id } = await api('POST', '/api/scenarios', { name: 'AutoPause', epreuves: [{ epreuve_id: e }],
+    vote_settings: { autopilot: { enabled: true, readySeconds: 0, questionSeconds: 3, revealSeconds: 1, recapSeconds: 1 } } });
+  ctl.emit('close-game');
+  await until(ctl, (st) => !st.teams.length, 'plus d\'equipe');
+  ctl.emit('launch-scenario', id);
+  await until(ctl, (st) => st.game.auto && st.game.auto.phase === 'lobby', 'attente');
+  ctl.emit('sync-teams', [{ name: 'A', value: 0 }]);
+  await until(ctl, (st) => st.teams.length === 1, 'equipe');
+  phone.emit('set-ready', { team: 'A' });
+  await until(ctl, (st) => st.game.auto.phase === 'intro', 'intro');
+  phone.emit('set-ready', { team: 'A' });
+  await until(ctl, (st) => st.game.epreuveStarted && st.game.current.answerEndsAt, 'question chronometree');
+  phone.emit('player-pause', { team: 'Inconnue' });
+  phone.emit('player-pause', { team: 'A' });
+  let s = await until(ctl, (st) => st.game.auto.paused, 'pause');
+  assert.equal(s.game.auto.pausedBy, 'A');
+  assert.equal(s.game.current.answerEndsAt, null);
+  phone.emit('submit-answer', { team: 'A', value: 1 });
+  await sleep(3500); // plus long que le temps de la question
+  assert.ok(!ctl.latest.game.current.answer, 'rien n\'est revele pendant la pause');
+  assert.equal(ctl.latest.teamScores.A, 0, 'reponse refusee pendant la pause');
+  phone.emit('player-resume', { team: 'A' });
+  s = await until(ctl, (st) => !st.game.auto.paused, 'reprise');
+  assert.ok(s.game.current.answerEndsAt - Date.now() > 2000, 'le temps restant est conserve');
+  phone.emit('submit-answer', { team: 'A', value: 1 });
+  await until(ctl, (st) => st.teamScores.A === 10, 'reponse acceptee');
+  ctl.emit('auto-stop');
+  await sleep(100);
+});

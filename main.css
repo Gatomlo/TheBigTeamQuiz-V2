@@ -2178,3 +2178,6 @@ body.mode-control .ep.epSkipped{ opacity:.45; }
 body.mode-control .epname small{ display:block; font-size:11px; opacity:.75; }
 
 #atelierModal #atBackToSc{ max-width:40vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-right:12px; }
+
+.displayPauseOverlay{ position:fixed; inset:0; z-index:2000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3vh; padding:4vh 6vw; text-align:center; background:#17100B; color:#F1E4C8; }
+.displayPauseOverlay[hidden]{ display:none; }
